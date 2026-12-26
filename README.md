@@ -87,7 +87,9 @@ reachable on the local network; stop if the provider reports a restriction.
 
 ## Reading the pilot
 
-- Each round starts fresh IPv4 HTTPS HEAD requests to ten fixed public targets.
+- Each round starts fresh IPv4 HTTPS requests to ten fixed public targets.
+  GHCR and Gemini discovery use GET with a 1 MiB cap because HEAD can return
+  405 or 404. Other services use HEAD. The report separates the two methods.
   Expected status codes are defined in `bench/guest.py`. No redirects are
   followed. A HEAD response cannot establish streaming, image pull or AI account
   access. A 403 or 429 counts as an unexpected response, distinct from a timeout.

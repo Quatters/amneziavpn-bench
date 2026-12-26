@@ -32,12 +32,12 @@ def summary(records):
     groups = defaultdict(list)
     for item in records:
         for sample in item["samples"]:
-            key = (item["location"], item["country"], sample["target"])
+            key = (item["location"], item["country"], sample["target"], sample.get("method", "HEAD"))
             groups[key].append(sample)
-    for (location, country, target), samples in sorted(groups.items()):
+    for (location, country, target, method), samples in sorted(groups.items()):
         times = sorted(s["ttfb_ms"] for s in samples if s["ok"])
         yield {
-            "location": location, "country": country, "target": target,
+            "location": location, "country": country, "target": target, "method": method,
             "total": len(samples), "passed": len(times),
             "median": median(times) if times else None,
             "p95": times[math.ceil(0.95 * len(times)) - 1] if len(times) >= 20 else None,
@@ -69,14 +69,14 @@ def render(records, synthetic=False):
     for s in summary(records):
         km = distances.get(s["location"])
         rate = s["passed"] / s["total"]
-        values = (s["location"], s["country"], f"{km:,}" if km else "—", s["target"],
+        values = (s["location"], s["country"], f"{km:,}" if km else "—", s["target"], s["method"],
                   f"{s['passed']} / {s['total']}", f"{rate:.1%}",
                   *("—" if s[key] is None else f"{s[key]:.1f}" for key in ("median", "p95")),
                   s["outcomes"])
         cells = "".join(f"<td>{escape(str(value))}</td>" for value in values)
         rows.append(f"<tr>{cells}</tr>")
     label = "DEMO · SYNTHETIC DATA" if synthetic else "LOCAL MEASUREMENTS"
-    body = "".join(rows) or '<tr><td colspan="9">No rounds collected yet.</td></tr>'
+    body = "".join(rows) or '<tr><td colspan="10">No rounds collected yet.</td></tr>'
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AmneziaVPN Bench · {label}</title>
@@ -88,7 +88,7 @@ td,th{{white-space:nowrap;padding:13px;text-align:right;border-bottom:1px solid 
 th{{font-size:13px}}td:first-child,td:nth-child(4){{text-align:left}}tr:hover{{background:#243648}}
 </style><main><b>{label}</b><h1>AmneziaVPN Bench</h1>
 <p>Vladivostok · {len(records)} rounds · All collected sessions grouped by location, exit country and service.</p>
-<section><table><thead><tr><th>Location</th><th>Exit</th><th>Est. km</th><th>Service</th>
+<section><table><thead><tr><th>Location</th><th>Exit</th><th>Est. km</th><th>Service</th><th>Method</th>
 <th>Passed</th><th>Rate</th><th>Median ms</th><th>p95 ms</th><th>Outcomes</th></tr></thead>
 <tbody>{body}</tbody></table></section>
 <p>Time to first byte for expected HTTP responses. p95 requires 20 successes.

@@ -42,6 +42,23 @@ class GuardTests(unittest.TestCase):
         run.return_value = subprocess.CompletedProcess([], 28)
         self.assertEqual(guest.probe(target, False)["outcome"], "timeout")
 
+    @patch("bench.guest.resolve", return_value=("1.1.1.1", 8, "en0"))
+    @patch("bench.guest.subprocess.run")
+    def test_get_only_for_endpoints_that_reject_head(self, run, _):
+        for target in guest.TARGETS:
+            code = target[3][0]
+            run.return_value = subprocess.CompletedProcess([], 0, f"{code} 0 0.1 0.2 0.3")
+            sample = guest.probe(target, True)
+            get = target[0] in {"GHCR", "Gemini API"}
+            self.assertEqual(sample["method"], "GET" if get else "HEAD")
+            self.assertEqual("--head" in run.call_args.args[0], not get)
+            self.assertEqual("--max-filesize" in run.call_args.args[0], get)
+            if get:
+                legacy = dict(sample, ok=False, outcome="405")
+                del legacy["method"]
+                groups = list(report.summary([dict(location="DIRECT", country="RU", samples=[legacy, sample])]))
+                self.assertEqual([g["passed"] for g in groups], [1, 0])
+
 
 class PipelineTests(unittest.TestCase):
     def setUp(self):

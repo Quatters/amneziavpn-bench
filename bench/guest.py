@@ -30,6 +30,8 @@ TARGETS = (
 )
 STATE = ROOT / "data" / "direct.json"
 OUT = ROOT / "data" / "outbox"
+# These endpoints return 404 and 405 respectively for HEAD on a working route.
+GET_HOSTS = {"generativelanguage.googleapis.com", "ghcr.io"}
 CURL = ["/usr/bin/curl", "-q", "-4", "--noproxy", "*", "--silent",
         "--connect-timeout", "5", "--max-time", "10"]
 
@@ -79,14 +81,16 @@ def exit_info(direct):
 
 def probe(target, direct):
     name, host, path, accepted = target
-    sample = {"target": name, "ok": False, "ttfb_ms": None}
+    method = "GET" if host in GET_HOSTS else "HEAD"
+    sample = {"target": name, "method": method, "ok": False, "ttfb_ms": None}
     try:
         ip, dns, interface = resolve(host, direct)
     except socket.gaierror:
         return dict(sample, outcome="dns")
     sample.update(ip=ip, dns_ms=dns, interface=interface)
     fmt = "%{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer}"
-    cmd = curl_to(host, path, ip) + ["--head", "--output", "/dev/null", "--write-out", fmt]
+    request = ["--max-filesize", "1048576"] if method == "GET" else ["--head"]
+    cmd = curl_to(host, path, ip) + request + ["--output", "/dev/null", "--write-out", fmt]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=12)
     except subprocess.TimeoutExpired:
