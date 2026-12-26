@@ -81,7 +81,8 @@ class Window:
 
 def location_text(text):
     # Vision occasionally joins a small flag glyph to the country name.
-    name = text.rstrip(" >›")
+    # Even English OCR can return Cyrillic lookalikes in short labels.
+    name = text.rstrip(" >›").translate(str.maketrans("Мехісо", "Mexico"))
     return re.sub(r"^\S{1,2} ", "", name)
 
 
@@ -143,7 +144,8 @@ def connect(window, name):
         if home(window.screen()) != ("Connect", name):
             raise WindowError("Selection mismatch. No connection attempted.")
     window.click(195, 191)
-    time.sleep(4)
+    # Allow the tunnel and guest resolver to settle before checking the UI.
+    time.sleep(12)
     if home(window.screen()) != ("Connected", name):
         raise WindowError("Connection not confirmed. No automatic retry.")
 

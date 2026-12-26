@@ -46,6 +46,7 @@ class WindowTests(unittest.TestCase):
     def test_known_flag_artifacts_do_not_confuse_regions(self):
         self.assertEqual(home(page("Connect", "EE Georgia >")), ("Connect", "Georgia"))
         self.assertEqual(home(page("Connect", "= Estonia >")), ("Connect", "Estonia"))
+        self.assertEqual(home(page("Connect", "Мехісo >")), ("Connect", "Mexico"))
         self.assertEqual(result(LIST + [dict(ROW, text="* Vietnam")], "Vietnam"), (105, 294))
         with self.assertRaises(WindowError):
             result(LIST + [dict(ROW, text="USA West")], "USA")
