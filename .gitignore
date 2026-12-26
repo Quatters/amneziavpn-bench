@@ -12,5 +12,6 @@ __pycache__/
 *.db
 /data/
 /reports/
+/site/
 /secrets/
 /private/

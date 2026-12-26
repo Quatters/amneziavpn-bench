@@ -3,6 +3,7 @@
 import os
 import subprocess
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -64,7 +65,8 @@ class SortTests(unittest.TestCase):
         self.assertNotIn("<script src", html)
 
     @unittest.skipUnless(CHROME.is_file(), "Set BENCH_CHROME to run the offline browser test")
-    def test_click_every_header_twice(self):
+    @patch("bench.report.read_origin", return_value=("Example", 10, 20))
+    def test_click_every_header_twice(self, _):
         records = [dict(item, session=item["location"], started=f"2026-01-01T00:{i:02}:00+00:00",
                         ping=dict(sent=1, rtt_ms=[900] if i % 2 else []))
                    for i, item in enumerate(demo())]

@@ -1,8 +1,47 @@
 # amneziavpn-bench
 
-Compare AmneziaVPN Premium locations from Vladivostok. The Mac holds the code,
-measurements and dashboard. A separate macOS VM runs network tests. Keep the
-subscription key inside the official guest app.
+Compare Amnezia Premium locations from your network using AmneziaWG. Measure
+HTTPS availability and response times, ICMP latency and variation, and visible
+routes. The host keeps the code, database and dashboards. A dedicated macOS VM
+runs probes. Enter a subscription key only in the official guest app.
+
+This is an independent experiment. Results depend on the ISP, time, route and
+exit assignment. For web use, compare successful responses first, then TTFB for
+the same service. A low ping to an unrelated anycast target can be misleading.
+
+## Start here
+
+- **Explore offline:** Python 3.9+ and `mise` are enough. Run `mise run demo`
+  and open `reports/demo.html`. Without mise, use `python3 -m bench.report --demo`
+  and `python3 -m unittest discover -s tests -v`. No subscription needed.
+- **Measure:** the supported setup is a Mac and a separate macOS VirtualMac
+  with SSH access, DHCP and bridged networking. UTM on Apple Silicon was used
+  for the original run. The optional UI helper requires Swift and Vision on
+  the host. Manual selection needs neither. A Premium device slot is required.
+- **Share:** `mise run site` builds a separate static site. Never publish
+  `reports/`, the SQLite database, SSH settings or guest JSON files.
+
+### Set your starting city
+
+Copy `origin.example.json` to `origin.local.json` in the project root and
+replace `city`, `lat` and `lon` with your city's approximate center in decimal
+degrees. West and south are negative. Run `mise run plan`. Without this file
+the list is alphabetical and the local dashboard omits distances. Coordinates
+are kept on the host. Use one workspace and a fresh guest outbox per study;
+changing the origin changes all displayed distances, including older rounds.
+
+If your guest alias or adapters differ, add an ignored `mise.local.toml`:
+
+```toml
+[env]
+BENCH_VM = "my-lab"
+BENCH_HOST_NIC = "en0"
+BENCH_GUEST_NIC = "en0"
+```
+
+For a new SSH alias put the corresponding `Host` entry in `~/.ssh/config`.
+Use a dedicated guest account, verify the host key and confirm passwordless
+SSH before deployment. Do not copy your private SSH key into the guest.
 
 ## Offline tasks
 
@@ -47,14 +86,14 @@ The demo never writes to the inbox or database.
    mise run status
    mise run setup
    mise run deploy
-   mise run benchmark DIRECT --trace
+    mise run benchmark DIRECT --rounds 2 --trace
    ```
 
 4. In the guest, select AmneziaWG in the official AmneziaVPN client, disable
    split tunneling and select one location. Use the corresponding queue ID:
 
    ```sh
-   mise run benchmark KR --rounds 20 --trace
+    mise run benchmark KR --rounds 2 --trace
    ```
 
 5. Open `reports/index.html`. The report includes local route addresses.
@@ -77,11 +116,31 @@ the action reverses the order in that table. Ratios use the success rate;
 times use their unrounded values. Missing values and incomplete service
 matrix cells stay last. Sorting runs offline inside each HTML file.
 
+Repeat the two-round pilot for other locations, then run, for example,
+`mise run benchmark KR --rounds 8 --trace` on a finalist without changing
+the connection mid-run. Choose an ID from `mise run plan` and verify the
+name in the guest. One invocation measures one location.
+
 `reports/followup.html`, `followup.csv` and `followup-services.csv` compare
 the first eight rounds of the earliest qualifying session started after the
 two pilot rounds for each location and exit country. Short runs stay in the
 full history. Compare TCP connection time to the actual services alongside
 ICMP RTT to a separate anycast address. The two paths can differ substantially.
+
+### Publish a sanitized snapshot
+
+Run `mise run site` after collecting at least two completed rounds for one
+location and exit country. The export reads `data/inbox/` into memory and
+writes only aggregate HTML and CSV files plus `.nojekyll` to ignored `site/`.
+It omits route data, IPs, run timestamps, session IDs, distances, coordinates
+and your local city. To disclose a broad city explicitly, use
+`mise run site --city Tokyo`. The direct baseline can still reveal a country.
+Treat even aggregated results as potentially identifying.
+
+Review `site/index.html` and the CSV files before publication. For GitHub
+Pages, publish only the contents of `site/` at the root of a separate
+`gh-pages` branch, then select that branch and `/` in Settings → Pages.
+No project task uploads files or changes repository visibility.
 
 ### Portable Python for a fresh Apple Silicon guest
 

@@ -13,7 +13,7 @@ from html import escape
 from pathlib import Path
 from statistics import median
 
-from .plan import locations
+from .plan import locations, read_origin
 from .records import ROOT
 
 SORT_SCRIPT = Path(__file__).with_name("sort.js").read_text(encoding="utf8")
@@ -104,9 +104,9 @@ def table_row(values, numeric):
     return "<tr>" + "".join(cells) + "</tr>"
 
 
-def comparison(records):
+def comparison(scores):
     rows = []
-    for s in ranking(records):
+    for s in scores:
         icmp = s["replies"] / s["sent"] if s["sent"] else None
         loss = 1 - icmp if icmp is not None else None
         values = (label(s["location"]), label(s["country"], exit_country=True),
@@ -123,15 +123,14 @@ with the direct baseline last. A short run cannot establish long-term stability.
 <section><table><thead><tr><th>Location</th><th>Exit</th><th>Rounds</th><th>HTTP</th>
 <th>ICMP</th><th>Loss</th><th>RTT ms</th><th>p95 ms</th><th>Δ ms</th><th>TCP ms</th><th>TTFB ms</th>
 </tr></thead><tbody>{''.join(rows)}</tbody></table></section>
-<p>Median RTT to 1.1.1.1 and median absolute change between consecutive replies in each round.
+<p>Median RTT to Cloudflare public DNS and median absolute change between consecutive replies in each round.
 Missing ICMP replies can reflect rate limiting. Median TCP connect time and TTFB pool
 successful requests across services. Their destinations can differ from the ICMP target.</p>"""
 
 
-def service_matrix(records):
+def service_matrix(scores, metrics):
     """Compare exits within one target; exclude partial runs from fastest marks."""
-    metrics = list(summary(records))
-    columns = [(s["location"], s["country"]) for s in ranking(records)]
+    columns = [(s["location"], s["country"]) for s in scores]
     if not columns:
         return ""
     groups = defaultdict(dict)
@@ -259,7 +258,8 @@ Only completed rounds are recorded. The exit is checked at round boundaries.</p>
 
 
 def render(records, synthetic=False, pilot=False, followup=False):
-    distances = {r["id"]: r["km"] for r in locations()}
+    origin = read_origin()
+    distances = {r["id"]: r["km"] for r in locations(origin)} if origin else {}
     traces = []
     for item in records:
         for trace in (item.get("ingress"), item.get("trace")):
@@ -269,16 +269,6 @@ def render(records, synthetic=False, pilot=False, followup=False):
             text = "\n".join(trace["hops"]) or f"No hops recorded (status: {trace['status']})"
             traces.append(f"<details><summary>{escape(title)}<br>{escape(path_note(trace))}</summary>"
                           f"<pre>{escape(text)}</pre></details>")
-    rows = []
-    for s in summary(records):
-        km = distances.get(s["location"])
-        rate = s["passed"] / s["total"]
-        values = (label(s["location"]), label(s["country"], exit_country=True),
-                  f"{km:,}" if km else "—", s["target"], s["method"],
-                  f"{s['passed']} / {s['total']}", f"{rate:.1%}",
-                  *("—" if s[key] is None else f"{s[key]:.1f}" for key in ("median", "p95")),
-                  s["outcomes"])
-        rows.append(table_row(values, {2: km, 5: rate, 6: rate, 7: s["median"], 8: s["p95"]}))
     heading = "DEMO · SYNTHETIC DATA" if synthetic else "LOCAL MEASUREMENTS"
     link = ""
     if not synthetic:
@@ -289,6 +279,33 @@ def render(records, synthetic=False, pilot=False, followup=False):
     if followup:
         heading = "FOLLOW-UP · FIRST EIGHT ROUNDS OF ONE POST-PILOT RUN PER LOCATION AND EXIT COUNTRY"
         link = '<a href="index.html">All measurements</a><a href="pilot.html">Two-round pilot</a>'
+    paths = ""
+    if traces:
+        paths = ("<h2>Observed paths</h2><p>One probe per hop. A rise in reply time alone "
+                 "cannot locate a bottleneck.</p>" + "".join(traces))
+    return page(ranking(records), list(summary(records)), heading, link, len(records),
+                city=origin[0] if origin else "", distances=distances, matrix=pilot or followup,
+                runs=session_table(records) if not pilot else "", paths=paths)
+
+
+def page(scores, metrics, heading, link, count, *, city="", distances=None, matrix=True,
+         runs="", paths="", intro=""):
+    """Render aggregates. Only local reports supply distances, runs and paths."""
+    rows = []
+    for s in metrics:
+        rate = s["passed"] / s["total"]
+        values = [label(s["location"]), label(s["country"], exit_country=True)]
+        numeric = {}
+        if distances:
+            km = distances.get(s["location"])
+            numeric[2] = km
+            values.append(f"{km:,}" if km is not None else "—")
+        values.extend([s["target"], s["method"]])
+        numeric.update(enumerate((rate, rate, s["median"], s["p95"]), len(values)))
+        values.extend([f"{s['passed']} / {s['total']}", f"{rate:.1%}",
+                       *("—" if s[key] is None else f"{s[key]:.1f}" for key in ("median", "p95")),
+                       s["outcomes"]])
+        rows.append(table_row(values, numeric))
     body = "".join(rows) or '<tr><td colspan="10">No rounds collected yet.</td></tr>'
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -299,7 +316,7 @@ h1{{font-size:clamp(26px,5vw,46px);margin:4px 0}} b{{color:#7fe5ce;letter-spacin
 p,th{{color:#a7bad1}}section{{overflow:auto}}table{{width:100%;border-collapse:collapse;background:#192431}}
 td,th{{white-space:nowrap;padding:12px 10px;text-align:right;border-bottom:1px solid #2d4053;font-variant-numeric:tabular-nums}}
 th{{font-size:13px}}tr:hover{{background:#243648}}
-table:not(.matrix) :is(th,td):nth-child(-n+2),.runs :is(th,td):nth-child(3),.services :is(th,td):nth-child(4){{text-align:left}}
+table:not(.matrix) :is(th,td):nth-child(-n+2),.runs :is(th,td):nth-child(3),.services :is(th,td):nth-child({4 if distances else 3}){{text-align:left}}
 thead th:has(button){{padding:0}}
 thead button{{padding:13px;width:100%;border:0;background:transparent;color:inherit;font:inherit;text-align:inherit;cursor:pointer}}
 thead button::after{{content:"↕";margin-left:.45em;opacity:.6}}
@@ -313,15 +330,16 @@ thead button:focus-visible{{outline:2px solid #7fe5ce;outline-offset:-3px}}
 summary{{padding:12px 0;border-bottom:1px solid #2d4053;cursor:pointer;color:#a7bad1}}
 a{{color:#7fe5ce;margin-left:1em}}
 </style><main><b>{heading}</b>{link}<h1>AmneziaVPN Bench</h1>
-<p>Vladivostok · {len(records)} rounds · Grouped by location, exit country and service.</p>
+<p>{escape(city) + ' · ' if city else ''}{count} rounds · Grouped by location, exit country and service.</p>
+{intro}
 <p>Click a column heading to sort. Click again to reverse. Fractions sort by success rate.</p>
-{comparison(records)}{service_matrix(records) if pilot or followup else ''}{session_table(records) if not pilot else ''}<h2>Service detail</h2>
-<section><table class="services"><thead><tr><th>Location</th><th>Exit</th><th>Est. km</th><th>Service</th><th>Method</th>
+{comparison(scores)}{service_matrix(scores, metrics) if matrix else ''}{runs}<h2>Service detail</h2>
+<section><table class="services"><thead><tr><th>Location</th><th>Exit</th>{'<th>Est. km</th>' if distances else ''}<th>Service</th><th>Method</th>
 <th>Passed</th><th>Rate</th><th>Median ms</th><th>p95 ms</th><th>Outcomes</th></tr></thead>
 <tbody>{body}</tbody></table></section>
 <p>Time to first byte for expected HTTP responses. p95 requires 20 successes.
 An expected 401 confirms connectivity only. Exit country is the IP lookup result.</p>
-<section>{'<h2>Observed paths</h2><p>One probe per hop. A rise in reply time alone cannot locate a bottleneck.</p>' if traces else ''}{''.join(traces)}</section></main>
+<section>{paths}</section></main>
 <script>{SORT_SCRIPT}</script></html>"""
 
 

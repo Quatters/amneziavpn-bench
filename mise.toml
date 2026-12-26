@@ -26,6 +26,10 @@ run = "python3 -m bench.report --demo"
 description = "Import collected measurements and rebuild the local HTML report"
 run = "python3 -m bench.report"
 
+[tasks.site]
+description = "Build a separate aggregate-only static site for review"
+run = "python3 -m bench.site"
+
 [tasks.status]
 description = "Check SSH and the macOS guest environment"
 run = "python3 -m bench.remote status"

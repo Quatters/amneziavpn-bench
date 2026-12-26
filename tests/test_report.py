@@ -5,7 +5,7 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from bench.plan import distance, locations
+from bench.plan import distance, locations, read_origin
 from bench.records import publish
 from bench.report import (demo, followup_rounds, load, path_note, pilot_rounds, ranking, render,
                           service_matrix, sessions, summary, write_csv)
@@ -13,13 +13,27 @@ from bench.report import (demo, followup_rounds, load, path_note, pilot_rounds, 
 
 class ReportTests(unittest.TestCase):
     def test_queue(self):
-        queue = locations()
+        origin = ("Vladivostok", 43.115, 131.886)
+        queue = locations(origin)
         self.assertEqual(len(queue), 67)
         self.assertEqual(len({row["id"] for row in queue}), len(queue))
         self.assertEqual([r["id"] for r in queue[:5]], ["KR", "JP", "HK", "PH", "VN"])
         self.assertEqual([r["id"] for r in queue if r["km"] is None], ["US-A", "US-B"])
-        self.assertEqual(distance(43.115, 131.886), 0)
+        self.assertEqual(distance(43.115, 131.886, origin), 0)
         self.assertAlmostEqual(queue[0]["km"], 743, delta=2)
+
+    def test_custom_or_missing_origin(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "origin.local.json"
+            self.assertIsNone(read_origin(path))
+            self.assertTrue(all(r["km"] is None for r in locations(None)))
+            path.write_text('{"city":"Tokyo","lat":35.68,"lon":139.69}')
+            first = locations(read_origin(path))[0]
+            self.assertEqual((first["id"], first["km"]), ("JP", 0))
+            for invalid in ('{}', '{"city":"A","lat":91,"lon":0}', '{"city":"A","lat":0,"lon":-190}'):
+                path.write_text(invalid)
+                with self.assertRaises(ValueError):
+                    read_origin(path)
 
     def test_import_is_repeatable_and_skips_unfinished_results(self):
         with TemporaryDirectory() as tmp, closing(sqlite3.connect(":memory:")) as db:
@@ -108,7 +122,8 @@ class ReportTests(unittest.TestCase):
                           ttfb_ms=ms)
             return dict(location=location, country="KR", samples=[sample], ping=dict(sent=1, rtt_ms=[10]))
 
-        html = service_matrix([item("DIRECT", 50), item("KR", 80), item("KR", None), item("JP", 100)])
+        records = [item("DIRECT", 50), item("KR", 80), item("KR", None), item("JP", 100)]
+        html = service_matrix(ranking(records), summary(records))
         self.assertEqual(html.count('class="fast"'), 1)
         self.assertIn('class="fast">100', html)
         self.assertIn('class="miss">1/2', html)
