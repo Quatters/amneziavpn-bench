@@ -58,6 +58,13 @@ def demo():
 
 def render(records, synthetic=False):
     distances = {r["id"]: r["km"] for r in locations()}
+    traces = []
+    for item in records:
+        if "trace" in item:
+            trace = item["trace"]
+            title = f"{item['started']} · {item['location']} → {trace['host']} ({trace['ip']})"
+            text = "\n".join(trace["hops"]) or f"No hops recorded (status: {trace['status']})"
+            traces.append(f"<details><summary>{escape(title)}</summary><pre>{escape(text)}</pre></details>")
     rows = []
     for s in summary(records):
         km = distances.get(s["location"])
@@ -85,25 +92,25 @@ th{{font-size:13px}}td:first-child,td:nth-child(4){{text-align:left}}tr:hover{{b
 <th>Passed</th><th>Rate</th><th>Median ms</th><th>p95 ms</th><th>Outcomes</th></tr></thead>
 <tbody>{body}</tbody></table></section>
 <p>Time to first byte for expected HTTP responses. p95 requires 20 successes.
-An expected 401 confirms connectivity only. Exit country is the IP lookup result.</p></main></html>"""
+An expected 401 confirms connectivity only. Exit country is the IP lookup result.</p>
+<section>{''.join(traces)}</section></main></html>"""
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--demo", action="store_true")
-    args = parser.parse_args()
-    if args.demo:
+def build(synthetic=False):
+    if synthetic:
         records = list(demo())
     else:
         data = ROOT / "data"
         data.mkdir(mode=0o700, exist_ok=True)
         with closing(sqlite3.connect(data / "bench.sqlite")) as db:
             records = load(db, data / "inbox")
-    out = ROOT / "reports" / ("demo.html" if args.demo else "index.html")
+    out = ROOT / "reports" / ("demo.html" if synthetic else "index.html")
     out.parent.mkdir(mode=0o700, exist_ok=True)
-    out.write_text(render(records, args.demo), encoding="utf8")
+    out.write_text(render(records, synthetic), encoding="utf8")
     print(f"{len(records)} rounds · {out.as_uri()}")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--demo", action="store_true")
+    build(parser.parse_args().demo)

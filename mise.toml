@@ -13,3 +13,23 @@ run = "python3 -m bench.report --demo"
 [tasks.dashboard]
 description = "Import collected measurements and rebuild the local HTML report"
 run = "python3 -m bench.report"
+
+[tasks.status]
+description = "Check SSH and the macOS guest environment"
+run = "python3 -m bench.remote status"
+
+[tasks.setup]
+description = "Validate guest prerequisites and prepare private directories"
+run = "python3 -m bench.remote setup"
+
+[tasks.deploy]
+description = "Install only the public test runner in the macOS guest"
+run = "python3 -m bench.remote deploy"
+
+[tasks.benchmark]
+description = "Measure DIRECT or one manual VPN location in the guest"
+run = "python3 -m bench.remote benchmark"
+
+[tasks.collect]
+description = "Copy completed guest rounds and rebuild the host dashboard"
+run = "python3 -m bench.remote collect"
