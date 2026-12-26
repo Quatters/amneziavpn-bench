@@ -1,6 +1,7 @@
 """Host-side import and static dashboard. No remote scripts or assets."""
 
 import argparse
+import csv
 import json
 import math
 import re
@@ -99,6 +100,34 @@ Direct baseline last. A short run cannot establish long-term stability.</p>
 Missing ICMP replies can reflect rate limiting. TTFB pools different services.</p>"""
 
 
+def write_csv(path, rows):
+    rows = list(rows)
+    with path.open("w", newline="", encoding="utf8") as output:
+        if rows:
+            writer = csv.DictWriter(output, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+
+
+def path_note(trace):
+    """Summarize responding hops without assigning geography to routers."""
+    replies = []
+    for line in trace["hops"]:
+        match = re.match(r"\s*(\d+)\s+([\d.]+)\s+([\d.]+)\s+ms", line)
+        if match:
+            replies.append((int(match[1]), match[2], float(match[3])))
+    if not replies:
+        return "No timed replies"
+    state = "Destination replied" if replies[-1][1] == trace["ip"] else "Partial path"
+    note = f"{state} · {len(replies)} timed replies"
+    jumps = [(b[2] - a[2], a[0], b[0]) for a, b in zip(replies, replies[1:])
+             if b[0] == a[0] + 1 and b[2] > a[2]]
+    if jumps:
+        change, a, b = max(jumps)
+        note += f" · Largest adjacent RTT rise: {a} → {b} (+{change:.1f} ms)"
+    return note
+
+
 def render(records, synthetic=False):
     distances = {r["id"]: r["km"] for r in locations()}
     traces = []
@@ -108,7 +137,8 @@ def render(records, synthetic=False):
                 continue
             title = f"{item['started']} · {item['location']} → {trace['host']} ({trace['ip']})"
             text = "\n".join(trace["hops"]) or f"No hops recorded (status: {trace['status']})"
-            traces.append(f"<details><summary>{escape(title)}</summary><pre>{escape(text)}</pre></details>")
+            traces.append(f"<details><summary>{escape(title)}<br>{escape(path_note(trace))}</summary>"
+                          f"<pre>{escape(text)}</pre></details>")
     rows = []
     for s in summary(records):
         km = distances.get(s["location"])
@@ -130,6 +160,7 @@ h1{{font-size:clamp(26px,5vw,46px);margin:4px 0}} b{{color:#7fe5ce;letter-spacin
 p,th{{color:#a7bad1}}section{{overflow:auto}}table{{width:100%;border-collapse:collapse;background:#192431}}
 td,th{{white-space:nowrap;padding:13px;text-align:right;border-bottom:1px solid #2d4053;font-variant-numeric:tabular-nums}}
 th{{font-size:13px}}td:first-child,td:nth-child(4){{text-align:left}}tr:hover{{background:#243648}}
+summary{{padding:12px 0;border-bottom:1px solid #2d4053;cursor:pointer;color:#a7bad1}}
 </style><main><b>{label}</b><h1>AmneziaVPN Bench</h1>
 <p>Vladivostok · {len(records)} rounds · All collected sessions grouped by location, exit country and service.</p>
 {comparison(records)}<h2>Service detail</h2>
@@ -138,7 +169,7 @@ th{{font-size:13px}}td:first-child,td:nth-child(4){{text-align:left}}tr:hover{{b
 <tbody>{body}</tbody></table></section>
 <p>Time to first byte for expected HTTP responses. p95 requires 20 successes.
 An expected 401 confirms connectivity only. Exit country is the IP lookup result.</p>
-<section>{'<h2>Observed paths</h2>' if traces else ''}{''.join(traces)}</section></main></html>"""
+<section>{'<h2>Observed paths</h2><p>One probe per hop. A rise in reply time alone cannot locate a bottleneck.</p>' if traces else ''}{''.join(traces)}</section></main></html>"""
 
 
 def build(synthetic=False):
@@ -152,6 +183,9 @@ def build(synthetic=False):
     out = ROOT / "reports" / ("demo.html" if synthetic else "index.html")
     out.parent.mkdir(mode=0o700, exist_ok=True)
     out.write_text(render(records, synthetic), encoding="utf8")
+    if not synthetic:
+        write_csv(out.with_name("locations.csv"), ranking(records))
+        write_csv(out.with_name("services.csv"), summary(records))
     print(f"{len(records)} rounds · {out.as_uri()}")
 
 

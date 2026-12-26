@@ -53,7 +53,10 @@ The demo never writes to the inbox or database.
    mise run benchmark KR --rounds 20 --trace
    ```
 
-5. Open `reports/index.html`. Runs automatically collect completed rounds when
+5. Open `reports/index.html`. The report includes local route addresses.
+   `reports/locations.csv` and `reports/services.csv` contain aggregate results
+   without IP addresses. Timing and variation columns use milliseconds.
+   Runs automatically collect completed rounds when
    the SSH command returns. After a lost connection, use `mise run collect`.
    Repeating collection is safe. Collect before deleting or reverting the VM.
 

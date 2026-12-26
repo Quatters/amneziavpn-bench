@@ -1,3 +1,4 @@
+import csv
 import sqlite3
 import unittest
 from contextlib import closing
@@ -6,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 from bench.plan import distance, locations
 from bench.records import publish
-from bench.report import demo, load, ranking, render, summary
+from bench.report import demo, load, path_note, ranking, render, summary, write_csv
 
 
 class ReportTests(unittest.TestCase):
@@ -54,3 +55,22 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(scores[0]["variation"], 1)
         self.assertIsNone(scores[1]["median"])
         self.assertIn("100.0%", render([offline]))
+
+    def test_paths_do_not_bridge_hidden_routers(self):
+        trace = dict(ip="192.0.2.1", hops=[" 1  10.0.0.1  2.000 ms", " 2  *",
+                                         " 3  10.0.0.2  160.123 ms", " 4  10.0.0.3  180.123 ms"])
+        self.assertIn("Partial path", path_note(trace))
+        self.assertIn("3 → 4 (+20.0 ms)", path_note(trace))
+        trace["hops"].append(" 5  192.0.2.1  165.123 ms")
+        self.assertIn("Destination replied", path_note(trace))
+
+    def test_csv_contains_aggregates_only(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "services.csv"
+            item = dict(next(demo()), exit_ip="192.0.2.2")
+            write_csv(path, summary([item]))
+            with path.open() as src:
+                rows = list(csv.DictReader(src))
+            self.assertEqual(len(rows), 3)
+            self.assertNotIn("exit_ip", rows[0])
+            self.assertEqual(rows[0]["median"], "170")
