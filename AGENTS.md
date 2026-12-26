@@ -7,5 +7,5 @@
 - Keep all raw measurements, endpoint addresses and credentials out of Git.
 - Use `mise tasks ls` and `mise run test`. Tests and demonstrations must work
   offline, without a VM, a subscription or external requests.
-- The user approved a Conventional Commit and push to the private GitHub
-  repository after each completed and verified milestone.
+- The repository is public. Publish only reviewed aggregate snapshots from
+  `mise run site` to `gh-pages`. Never publish `data/` or `reports/`.

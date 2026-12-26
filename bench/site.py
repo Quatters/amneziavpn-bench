@@ -80,6 +80,7 @@ def build_site(records, out, city=""):
         nav = "".join(f'<a href="{path}">{title.title()}</a>' for _, path, title, _, _ in sections
                       if path != filename)
         nav += f'<a href="{name}.csv">Locations CSV</a><a href="{name}-services.csv">Services CSV</a>'
+        nav += '<a href="https://github.com/Quatters/amneziavpn-bench">Source and methodology</a>'
         intro = """<p>Amnezia Premium · AmneziaWG · IPv4. Each round checks ten public HTTPS endpoints
 and sends up to 15 ICMP probes. Location is the client selection; exit is Cloudflare’s country estimate.
 Only completed rounds are included. Times are in milliseconds. For web use, compare availability

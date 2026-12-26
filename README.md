@@ -1,5 +1,9 @@
 # amneziavpn-bench
 
+[Vladivostok · 67 locations](https://quatters.github.io/amneziavpn-bench/) ·
+[Eight-round follow-up](https://quatters.github.io/amneziavpn-bench/followup.html) ·
+[MIT license](LICENSE)
+
 Compare Amnezia Premium locations from your network using AmneziaWG. Measure
 HTTPS availability and response times, ICMP latency and variation, and visible
 routes. The host keeps the code, database and dashboards. A dedicated macOS VM
@@ -86,14 +90,14 @@ The demo never writes to the inbox or database.
    mise run status
    mise run setup
    mise run deploy
-    mise run benchmark DIRECT --rounds 2 --trace
+   mise run benchmark DIRECT --rounds 2 --trace
    ```
 
 4. In the guest, select AmneziaWG in the official AmneziaVPN client, disable
    split tunneling and select one location. Use the corresponding queue ID:
 
    ```sh
-    mise run benchmark KR --rounds 2 --trace
+   mise run benchmark KR --rounds 2 --trace
    ```
 
 5. Open `reports/index.html`. The report includes local route addresses.
