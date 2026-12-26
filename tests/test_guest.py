@@ -11,6 +11,24 @@ from bench import guest, remote, report
 
 
 class GuardTests(unittest.TestCase):
+    def test_only_unique_public_gateway_exception_is_traced(self):
+        rows = """default 192.168.0.1 UGScg en0
+        192.168.0.1/32 link#5 UCS en0
+        10.0.0.5/32 192.168.0.1 UGSc en0
+        1.1.1.1/32 192.168.0.1 UGSc en0
+        """
+        self.assertEqual(guest.route_exception(rows), "1.1.1.1")
+        self.assertIsNone(guest.route_exception(rows + "8.8.8.8/32 192.168.0.1 UGSc en0"))
+        self.assertIsNone(guest.route_exception(""))
+
+    @patch("bench.guest.resolve", return_value=("1.1.1.1", 0, "utun4"))
+    @patch("bench.guest.subprocess.run")
+    def test_missing_ping_replies(self, run, _):
+        run.return_value = subprocess.CompletedProcess([], 0, "time=25.7 ms\n3 packets transmitted")
+        result = guest.ping(False)
+        self.assertEqual(result["sent"], 3)
+        self.assertEqual(result["rtt_ms"], [25.7])
+
     @patch.dict("os.environ", {"SSH_CONNECTION": "test"})
     @patch("bench.guest.subprocess.check_output", return_value="Mac17,1\n")
     def test_physical_mac_rejected_even_over_ssh(self, _):
@@ -65,6 +83,10 @@ class PipelineTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         folder = Path(temp.name)
+        for name, result in (("ping", dict(sent=1, rtt_ms=[35])), ("ingress_trace", None)):
+            p = patch.object(guest, name, return_value=result)
+            p.start()
+            self.addCleanup(p.stop)
         for name in ("OUT", "STATE"):
             p = patch.object(guest, name, folder / name)
             p.start()

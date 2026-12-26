@@ -56,12 +56,56 @@ def demo():
             yield dict(location=location, country=location, samples=samples)
 
 
+def ranking(records):
+    groups = defaultdict(list)
+    for record in records:
+        if "ping" in record:
+            groups[record["location"], record["country"]].append(record)
+    scores = []
+    for (location, country), rounds in groups.items():
+        samples = [s for r in rounds for s in r["samples"]]
+        times = [s["ttfb_ms"] for s in samples if s["ok"]]
+        sent = sum(r["ping"]["sent"] for r in rounds)
+        batches = [r["ping"]["rtt_ms"] for r in rounds]
+        rtt = sorted(value for batch in batches for value in batch)
+        deltas = [abs(a - b) for batch in batches for a, b in zip(batch, batch[1:])]
+        scores.append(dict(location=location, country=country, rounds=len(rounds),
+                           passed=len(times), total=len(samples), sent=sent, replies=len(rtt),
+                           median=median(rtt) if rtt else None,
+                           p95=rtt[math.ceil(0.95 * len(rtt)) - 1] if len(rtt) >= 20 else None,
+                           variation=median(deltas) if deltas else None,
+                           ttfb=median(times) if times else None))
+    return sorted(scores, key=lambda s: (s["location"] == "DIRECT", -s["passed"] / s["total"],
+                                         s["ttfb"] if s["ttfb"] is not None else math.inf))
+
+
+def comparison(records):
+    rows = []
+    for s in ranking(records):
+        loss = f'{1 - s["replies"] / s["sent"]:.1%}' if s["sent"] else "—"
+        values = (s["location"], s["country"], s["rounds"], f"{s['passed']}/{s['total']}",
+                  f"{s['replies']}/{s['sent']}", loss,
+                  *("—" if s[key] is None else f"{s[key]:.1f}" for key in ("median", "p95", "variation", "ttfb")))
+        rows.append("<tr>" + "".join(f"<td>{escape(str(v))}</td>" for v in values) + "</tr>")
+    if not rows:
+        return ""
+    return f"""<h2>Location comparison</h2>
+<p>Rounds with ICMP measurements only. Ordered by HTTP pass rate, then median successful TTFB.
+Direct baseline last. A short run cannot establish long-term stability.</p>
+<section><table><thead><tr><th>Location</th><th>Exit</th><th>Rounds</th><th>HTTP</th>
+<th>ICMP</th><th>Loss</th><th>RTT ms</th><th>p95 ms</th><th>Δ ms</th><th>TTFB ms</th>
+</tr></thead><tbody>{''.join(rows)}</tbody></table></section>
+<p>Median RTT to 1.1.1.1 and median absolute change between consecutive replies in each round.
+Missing ICMP replies can reflect rate limiting. TTFB pools different services.</p>"""
+
+
 def render(records, synthetic=False):
     distances = {r["id"]: r["km"] for r in locations()}
     traces = []
     for item in records:
-        if "trace" in item:
-            trace = item["trace"]
+        for trace in (item.get("ingress"), item.get("trace")):
+            if not trace:
+                continue
             title = f"{item['started']} · {item['location']} → {trace['host']} ({trace['ip']})"
             text = "\n".join(trace["hops"]) or f"No hops recorded (status: {trace['status']})"
             traces.append(f"<details><summary>{escape(title)}</summary><pre>{escape(text)}</pre></details>")
@@ -88,12 +132,13 @@ td,th{{white-space:nowrap;padding:13px;text-align:right;border-bottom:1px solid 
 th{{font-size:13px}}td:first-child,td:nth-child(4){{text-align:left}}tr:hover{{background:#243648}}
 </style><main><b>{label}</b><h1>AmneziaVPN Bench</h1>
 <p>Vladivostok · {len(records)} rounds · All collected sessions grouped by location, exit country and service.</p>
+{comparison(records)}<h2>Service detail</h2>
 <section><table><thead><tr><th>Location</th><th>Exit</th><th>Est. km</th><th>Service</th><th>Method</th>
 <th>Passed</th><th>Rate</th><th>Median ms</th><th>p95 ms</th><th>Outcomes</th></tr></thead>
 <tbody>{body}</tbody></table></section>
 <p>Time to first byte for expected HTTP responses. p95 requires 20 successes.
 An expected 401 confirms connectivity only. Exit country is the IP lookup result.</p>
-<section>{''.join(traces)}</section></main></html>"""
+<section>{'<h2>Observed paths</h2>' if traces else ''}{''.join(traces)}</section></main></html>"""
 
 
 def build(synthetic=False):

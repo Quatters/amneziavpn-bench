@@ -7,6 +7,7 @@ import re
 import socket
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from ipaddress import IPv4Address
 from uuid import uuid4
@@ -105,9 +106,20 @@ def probe(target, direct):
     return sample
 
 
-def trace(direct):
-    host = "github.com"
-    ip, _, interface = resolve(host, direct)
+def route_exception(table):
+    rows = [line.split() for line in table.splitlines() if len(line.split()) >= 4]
+    gateways = {(r[1], r[3]) for r in rows if r[0] == "default" and r[3].startswith("en")}
+    ips = set()
+    for dest, gateway, flags, interface, *_ in rows:
+        if (gateway, interface) not in gateways or "G" not in flags or not dest.endswith("/32"):
+            continue
+        ip = IPv4Address(dest[:-3])
+        if ip.is_global and not ip.is_multicast:
+            ips.add(str(ip))
+    return ips.pop() if len(ips) == 1 else None
+
+
+def trace_to(host, ip, interface):
     args = ["/usr/sbin/traceroute", "-n", "-q", "1", "-m", "24", "-w", "1", ip]
     try:
         result = subprocess.run(args, capture_output=True, text=True, timeout=30)
@@ -115,6 +127,43 @@ def trace(direct):
                     hops=result.stdout.splitlines())
     except subprocess.TimeoutExpired:
         return dict(host=host, ip=ip, interface=interface, status="timeout", hops=[])
+
+
+def trace(direct):
+    ip, _, interface = resolve("github.com", direct)
+    return trace_to("github.com", ip, interface)
+
+
+def ingress_trace():
+    table = subprocess.check_output(["/usr/sbin/netstat", "-nr", "-f", "inet"], text=True, timeout=5)
+    candidate = route_exception(table)
+    if candidate:
+        ip, _, interface = resolve(candidate, True)
+        return trace_to("Possible VPN ingress", ip, interface)
+
+
+def ping(direct):
+    ip, _, interface = resolve("1.1.1.1", direct)
+    result = subprocess.run(["/sbin/ping", "-n", "-c", "15", "-t", "19", ip],
+                            text=True, capture_output=True, timeout=23)
+    sent = re.search(r"(\d+) packets transmitted", result.stdout)
+    times = [float(ms) for ms in re.findall(r"time=([\d.]+) ms", result.stdout)]
+    return dict(ip=ip, interface=interface, sent=int(sent[1]) if sent else 0, rtt_ms=times)
+
+
+def run_round(item, direct, with_trace):
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        rtt = pool.submit(ping, direct)
+        if with_trace:
+            path = pool.submit(trace, direct)
+            if not direct:
+                ingress = pool.submit(ingress_trace)
+        item["samples"] = [probe(t, direct) for t in TARGETS]
+        item["ping"] = rtt.result()
+        if with_trace:
+            item["trace"] = path.result()
+            if not direct:
+                item["ingress"] = ingress.result()
 
 
 def measure(location, rounds, with_trace):
@@ -133,14 +182,13 @@ def measure(location, rounds, with_trace):
                 raise GuardError("Exit changed between rounds.")
         item = dict(version=1, session=session, location=location, country=initial["country"],
                     exit_ip=initial["ip"], started=datetime.now(timezone.utc).isoformat())
-        if with_trace and index == 0:
-            item["trace"] = trace(direct)
-        samples = [probe(t, direct) for t in TARGETS]
-        if any(s.get("interface", initial["interface"]) != initial["interface"] for s in samples):
+        run_round(item, direct, with_trace and index == 0)
+        samples = item["samples"]
+        paths = samples + [item["ping"], item.get("trace", {})]
+        if any(s.get("interface", initial["interface"]) != initial["interface"] for s in paths):
             raise GuardError("Targets used different interfaces. Discarding this round.")
         if exit_info(direct) != initial:
             raise GuardError("Exit changed during measurement. Discarding this round.")
-        item["samples"] = samples
         publish(OUT, item)
         if direct:
             STATE.write_text(json.dumps(initial))
@@ -151,7 +199,7 @@ def arguments():
     parser = argparse.ArgumentParser(description="Measure the manually selected location in the guest.")
     parser.add_argument("location", choices=["DIRECT"] + [row["id"] for row in locations()])
     parser.add_argument("--rounds", type=int, default=1, metavar="1..60")
-    parser.add_argument("--trace", action="store_true", help="Trace the path to GitHub once")
+    parser.add_argument("--trace", action="store_true", help="Trace GitHub and a unique VPN ingress candidate once")
     args = parser.parse_args()
     if not 1 <= args.rounds <= 60:
         parser.error("--rounds must be between 1 and 60")

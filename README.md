@@ -105,6 +105,13 @@ reachable on the local network; stop if the provider reports a restriction.
   resolved IPv4 address. A route mismatch or exit change aborts the round.
   These checks cannot guarantee isolation during a routing race, identify the
   VPN protocol or detect every upstream proxy. Verify isolation before use.
-- `--trace` runs one numeric traceroute to GitHub per session. The direct and
-  tunneled paths may terminate at different IPs. Hidden hops and timeouts do
-  not establish loss. The route to the VPN ingress is not measured here.
+- Each round includes 15 ICMP echo requests to 1.1.1.1. This anycast address
+  measures the path through each exit to its local Cloudflare edge. The report
+  shows median RTT, p95 from 20 replies and the median absolute difference
+  between successive replies within rounds. ICMP filtering can mimic loss.
+- `--trace` runs a numeric traceroute to GitHub and, on VPN, looks for one
+  public `/32` exception routed directly via the physical default gateway.
+  If unique, this is traced and labeled **possible VPN ingress**. A route alone
+  cannot prove server ownership. Neither probe reconstructs the tunnel interior.
+  Direct and tunneled paths may terminate at different IPs. Hidden hops and
+  timeouts do not establish loss. TTL-limited replies can take asymmetric paths.

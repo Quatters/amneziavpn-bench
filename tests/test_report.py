@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 from bench.plan import distance, locations
 from bench.records import publish
-from bench.report import demo, load, render, summary
+from bench.report import demo, load, ranking, render, summary
 
 
 class ReportTests(unittest.TestCase):
@@ -41,3 +41,16 @@ class ReportTests(unittest.TestCase):
         self.assertIsNone(rows[0]["median"])
         self.assertIn("&lt;timeout&gt;", render([item]))
         self.assertIn("SYNTHETIC", render([item], synthetic=True))
+
+    def test_ping_summary_separates_rounds_and_handles_loss(self):
+        item = next(demo())
+        a = dict(item, ping=dict(sent=12, rtt_ms=list(range(10))))
+        b = dict(item, ping=dict(sent=10, rtt_ms=list(range(100, 110))))
+        offline = dict(item, location="DIRECT", ping=dict(sent=15, rtt_ms=[]))
+        scores = ranking([item, a, b, offline])
+        self.assertEqual(scores[0]["sent"], 22)
+        self.assertEqual(scores[0]["replies"], 20)
+        self.assertEqual(scores[0]["p95"], 108)
+        self.assertEqual(scores[0]["variation"], 1)
+        self.assertIsNone(scores[1]["median"])
+        self.assertIn("100.0%", render([offline]))
