@@ -88,9 +88,20 @@ not copy this runtime again.
 ### Network isolation
 
 The guest can report `en0` even when UTM Shared Network sends requests through
-the host's VPN. Check the UTM network mode and observed exit before taking a
+the host's VPN. In a pilot, switching from Shared to Bridged changed the guest's
+apparent exit country while the guest interface stayed the same.
+`status` and `benchmark` now compare the DHCP router reported by `ipconfig`
+on both Macs. Both interfaces default to `en0`; set `BENCH_HOST_NIC` or
+`BENCH_GUEST_NIC` for a different physical adapter. A missing or different
+router stops the test. This check assumes DHCP and a single LAN. A matching
+router alone cannot prove the route. Check UTM mode and the exit before taking a
 baseline. When changing adapters, update `HostName` in the host SSH alias and
 verify the same pinned guest key. Keep SSH host key checking enabled.
+
+For a guest whose DHCP address changes at boot, the guest's LocalHostName
+with `.local` appended can be used as the SSH `HostName` on the same LAN.
+Verify the host key before switching. A separate `HostKeyAlias` keeps the
+trusted identity stable across address changes.
 
 The location ID is a manual label. No provider API, subscription management,
 location switching or authentication to test services is automated. Keep SSH

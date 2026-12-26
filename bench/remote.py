@@ -5,6 +5,7 @@ import re
 import shlex
 import subprocess
 import sys
+from ipaddress import IPv4Address
 from pathlib import Path
 
 from . import guest, report
@@ -14,6 +15,24 @@ SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHost
 REMOTE = "amneziavpn-bench"
 GUEST_PATH = f'export PATH="$HOME/{REMOTE}/.runtime/bin:$PATH"; '
 RUNNER = ["bench/" + name for name in ("__init__.py", "guest.py", "plan.py", "records.py", "locations.csv")]
+
+
+def check_bridge(ssh):
+    """Catch Shared Network before a host-proxied baseline contaminates the report."""
+    routers = []
+    for prefix, variable in (([], "BENCH_HOST_NIC"), (ssh, "BENCH_GUEST_NIC")):
+        nic = os.environ.get(variable, "en0")
+        if not re.fullmatch(r"en[0-9]+", nic):
+            raise SystemExit(f"Invalid physical interface in {variable}.")
+        cmd = ["/usr/sbin/ipconfig", "getoption", nic, "router"]
+        result = subprocess.run(prefix + cmd, capture_output=True, text=True)
+        try:
+            routers.append(IPv4Address(result.stdout.strip() if result.returncode == 0 else ""))
+        except ValueError:
+            raise SystemExit(f"Cannot verify DHCP router on {variable}={nic}.") from None
+    if routers[0] != routers[1]:
+        raise SystemExit("Different host and guest routers. Check UTM Bridged mode before measuring.")
+    print("Host and guest use the same DHCP router.", flush=True)
 
 
 def collect(sync, dest):
@@ -39,6 +58,8 @@ def run(action):
     # Refuse to write to the host or an unrelated non-virtual Mac.
     check = 'case "$(/usr/sbin/sysctl -n hw.model)" in VirtualMac*) ;; *) exit 42 ;; esac'
     subprocess.run(ssh + [check], check=True)
+    if action in ("status", "benchmark"):
+        check_bridge(ssh)
     if action in ("setup", "deploy"):
         subprocess.run(ssh + [f"umask 077; mkdir -p {REMOTE}/bench {REMOTE}/data/outbox"], check=True)
     if action == "setup" and os.environ.get("BENCH_PYTHON_DIR"):

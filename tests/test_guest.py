@@ -11,6 +11,17 @@ from bench import guest, remote, report
 
 
 class GuardTests(unittest.TestCase):
+    @patch("bench.remote.subprocess.run")
+    def test_shared_or_missing_guest_router_blocks_measurements(self, run):
+        home = subprocess.CompletedProcess([], 0, "192.168.0.1\n")
+        for other in (subprocess.CompletedProcess([], 0, "192.168.64.1\n"),
+                      subprocess.CompletedProcess([], 1, "")):
+            run.side_effect = [home, other]
+            with self.assertRaises(SystemExit):
+                remote.check_bridge(["ssh", "test-vm"])
+        run.side_effect = [home, home]
+        remote.check_bridge(["ssh", "test-vm"])
+
     def test_only_unique_public_gateway_exception_is_traced(self):
         rows = """default 192.168.0.1 UGScg en0
         192.168.0.1/32 link#5 UCS en0
