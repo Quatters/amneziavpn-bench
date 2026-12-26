@@ -10,10 +10,13 @@ from collections import defaultdict
 from contextlib import closing
 from datetime import datetime
 from html import escape
+from pathlib import Path
 from statistics import median
 
 from .plan import locations
 from .records import ROOT
+
+SORT_SCRIPT = Path(__file__).with_name("sort.js").read_text(encoding="utf8")
 
 
 def load(db, inbox):
@@ -81,19 +84,32 @@ def ranking(records):
                                          s["ttfb"] if s["ttfb"] is not None else math.inf))
 
 
+def table_row(values, numeric):
+    cells = []
+    for i, value in enumerate(values):
+        attr = ""
+        if i in numeric:
+            key = numeric[i]
+            attr = f' data-sort="{key if key is not None else ""}"'
+        cells.append(f"<td{attr}>{escape(str(value))}</td>")
+    return "<tr>" + "".join(cells) + "</tr>"
+
+
 def comparison(records):
     rows = []
     for s in ranking(records):
-        loss = f'{1 - s["replies"] / s["sent"]:.1%}' if s["sent"] else "—"
+        icmp = s["replies"] / s["sent"] if s["sent"] else None
+        loss = 1 - icmp if icmp is not None else None
         values = (s["location"], s["country"], s["rounds"], f"{s['passed']}/{s['total']}",
-                  f"{s['replies']}/{s['sent']}", loss,
+                  f"{s['replies']}/{s['sent']}", f"{loss:.1%}" if loss is not None else "—",
                   *("—" if s[key] is None else f"{s[key]:.1f}" for key in ("median", "p95", "variation", "ttfb")))
-        rows.append("<tr>" + "".join(f"<td>{escape(str(v))}</td>" for v in values) + "</tr>")
+        rows.append(table_row(values, {2: s["rounds"], 3: s["passed"] / s["total"], 4: icmp, 5: loss,
+                                       6: s["median"], 7: s["p95"], 8: s["variation"], 9: s["ttfb"]}))
     if not rows:
         return ""
     return f"""<h2>Location comparison</h2>
-<p>Rounds with ICMP measurements only. Ordered by HTTP pass rate, then median successful TTFB.
-Direct baseline last. A short run cannot establish long-term stability.</p>
+<p>Rounds with ICMP measurements only. Default order: HTTP pass rate, then median successful TTFB,
+with the direct baseline last. A short run cannot establish long-term stability.</p>
 <section><table><thead><tr><th>Location</th><th>Exit</th><th>Rounds</th><th>HTTP</th>
 <th>ICMP</th><th>Loss</th><th>RTT ms</th><th>p95 ms</th><th>Δ ms</th><th>TTFB ms</th>
 </tr></thead><tbody>{''.join(rows)}</tbody></table></section>
@@ -122,13 +138,13 @@ def service_matrix(records):
         for key in columns:
             s = entries.get(key)
             if not s:
-                cells.append("<td>—</td>")
+                cells.append('<td data-sort="">—</td>')
             elif s["passed"] < s["total"]:
-                cells.append(f'<td class="miss">{s["passed"]}/{s["total"]} · {escape(s["outcomes"])}</td>')
+                cells.append(f'<td data-sort="" class="miss">{s["passed"]}/{s["total"]} · {escape(s["outcomes"])}</td>')
             else:
                 winner = key[0] != "DIRECT" and s["median"] == best
                 css = "fast" if winner else ""
-                cells.append(f'<td class="{css}">{s["median"]:.0f}</td>')
+                cells.append(f'<td data-sort="{s["median"]}" class="{css}">{s["median"]:.0f}</td>')
         rows.append(f"<tr><th>{escape(target)} · {escape(method)}</th>{''.join(cells)}</tr>")
     return f"""<h2>Service comparison</h2>
 <p>Median TTFB in milliseconds. Teal marks the fastest VPN with all expected replies for that service.
@@ -199,7 +215,9 @@ def session_table(records):
                   s["rounds"], f"{minute}:{second:02d}", f"{s['passed']}/{s['total']}",
                   f"{s['replies']}/{s['sent']}",
                   *("—" if s[k] is None else f"{s[k]:.1f}" for k in ("median", "p95", "ttfb")))
-        rows.append("<tr>" + "".join(f"<td>{escape(str(v))}</td>" for v in values) + "</tr>")
+        rows.append(table_row(values, {3: s["rounds"], 4: s["span_s"], 5: s["passed"] / s["total"],
+                                       6: s["replies"] / s["sent"] if s["sent"] else None,
+                                       7: s["median"], 8: s["p95"], 9: s["ttfb"]}))
     if not rows:
         return ""
     return f"""<h2>Individual runs</h2>
@@ -229,8 +247,7 @@ def render(records, synthetic=False, pilot=False):
                   f"{s['passed']} / {s['total']}", f"{rate:.1%}",
                   *("—" if s[key] is None else f"{s[key]:.1f}" for key in ("median", "p95")),
                   s["outcomes"])
-        cells = "".join(f"<td>{escape(str(value))}</td>" for value in values)
-        rows.append(f"<tr>{cells}</tr>")
+        rows.append(table_row(values, {2: km, 5: rate, 6: rate, 7: s["median"], 8: s["p95"]}))
     label = "DEMO · SYNTHETIC DATA" if synthetic else "LOCAL MEASUREMENTS"
     link = ""
     if not synthetic:
@@ -248,6 +265,13 @@ h1{{font-size:clamp(26px,5vw,46px);margin:4px 0}} b{{color:#7fe5ce;letter-spacin
 p,th{{color:#a7bad1}}section{{overflow:auto}}table{{width:100%;border-collapse:collapse;background:#192431}}
 td,th{{white-space:nowrap;padding:13px;text-align:right;border-bottom:1px solid #2d4053;font-variant-numeric:tabular-nums}}
 th{{font-size:13px}}td:first-child,td:nth-child(4){{text-align:left}}tr:hover{{background:#243648}}
+thead th:has(button){{padding:0}}
+thead button{{padding:13px;width:100%;border:0;background:transparent;color:inherit;font:inherit;text-align:inherit;cursor:pointer}}
+thead button::after{{content:"↕";margin-left:.45em;opacity:.6}}
+thead button:hover,thead [aria-sort] button{{background:#213c43;color:#7fe5ce}}
+thead button:focus-visible{{outline:2px solid #7fe5ce;outline-offset:-3px}}
+[aria-sort="ascending"] button::after{{content:"↑";opacity:1}}
+[aria-sort="descending"] button::after{{content:"↓";opacity:1}}
 .matrix th:first-child{{position:sticky;left:0;text-align:left;background:#192431}}
 .matrix td{{text-align:right}}.fast{{color:#7fe5ce;background:#153733;font-weight:700}}
 .miss{{color:#ffd096;background:#352c24}}
@@ -255,13 +279,15 @@ summary{{padding:12px 0;border-bottom:1px solid #2d4053;cursor:pointer;color:#a7
 a{{color:#7fe5ce;margin-left:1em}}
 </style><main><b>{label}</b>{link}<h1>AmneziaVPN Bench</h1>
 <p>Vladivostok · {len(records)} rounds · Grouped by location, exit country and service.</p>
+<p>Click a column heading to sort. Click again to reverse. Fractions sort by success rate.</p>
 {comparison(records)}{service_matrix(records) if pilot else session_table(records)}<h2>Service detail</h2>
 <section><table><thead><tr><th>Location</th><th>Exit</th><th>Est. km</th><th>Service</th><th>Method</th>
 <th>Passed</th><th>Rate</th><th>Median ms</th><th>p95 ms</th><th>Outcomes</th></tr></thead>
 <tbody>{body}</tbody></table></section>
 <p>Time to first byte for expected HTTP responses. p95 requires 20 successes.
 An expected 401 confirms connectivity only. Exit country is the IP lookup result.</p>
-<section>{'<h2>Observed paths</h2><p>One probe per hop. A rise in reply time alone cannot locate a bottleneck.</p>' if traces else ''}{''.join(traces)}</section></main></html>"""
+<section>{'<h2>Observed paths</h2><p>One probe per hop. A rise in reply time alone cannot locate a bottleneck.</p>' if traces else ''}{''.join(traces)}</section></main>
+<script>{SORT_SCRIPT}</script></html>"""
 
 
 def build(synthetic=False):

@@ -72,6 +72,11 @@ invocation, also exported as `sessions.csv`. A session's span counts seconds
 between the first and last recorded round starts. A dropped SSH session or
 failed exit check can shorten a run. Missing rounds do not count as successes.
 
+Click a column header or focus it and press Enter or Space to sort. Repeating
+the action reverses the order in that table. Ratios use the success rate;
+times use their unrounded values. Missing values and incomplete service
+matrix cells stay last. Sorting runs offline inside each HTML file.
+
 ### Portable Python for a fresh Apple Silicon guest
 
 On an Apple Silicon host with `uv`, prepare a clean standalone distribution
