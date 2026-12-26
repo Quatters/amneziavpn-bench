@@ -68,6 +68,6 @@ class SortTests(unittest.TestCase):
         records = [dict(item, session=item["location"], started=f"2026-01-01T00:{i:02}:00+00:00",
                         ping=dict(sent=1, rtt_ms=[900] if i % 2 else []))
                    for i, item in enumerate(demo())]
-        for pilot, count in ((False, 60), (True, 46)):
+        for pilot, count in ((False, 62), (True, 48)):
             dom = browser_check(render(records, pilot=pilot))
             self.assertRegex(dom[-100:], rf"<body>Checked: {count}\s*</body>")

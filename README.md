@@ -77,6 +77,12 @@ the action reverses the order in that table. Ratios use the success rate;
 times use their unrounded values. Missing values and incomplete service
 matrix cells stay last. Sorting runs offline inside each HTML file.
 
+`reports/followup.html`, `followup.csv` and `followup-services.csv` compare
+the first eight rounds of the earliest qualifying session started after the
+two pilot rounds for each location and exit country. Short runs stay in the
+full history. Compare TCP connection time to the actual services alongside
+ICMP RTT to a separate anycast address. The two paths can differ substantially.
+
 ### Portable Python for a fresh Apple Silicon guest
 
 On an Apple Silicon host with `uv`, prepare a clean standalone distribution

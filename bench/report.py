@@ -70,6 +70,7 @@ def ranking(records):
     for (location, country), rounds in groups.items():
         samples = [s for r in rounds for s in r["samples"]]
         times = [s["ttfb_ms"] for s in samples if s["ok"]]
+        tcp = [s["tcp_ms"] for s in samples if s["ok"] and s.get("tcp_ms") is not None]
         sent = sum(r["ping"]["sent"] for r in rounds)
         batches = [r["ping"]["rtt_ms"] for r in rounds]
         rtt = sorted(value for batch in batches for value in batch)
@@ -79,7 +80,7 @@ def ranking(records):
                            median=median(rtt) if rtt else None,
                            p95=rtt[math.ceil(0.95 * len(rtt)) - 1] if len(rtt) >= 20 else None,
                            variation=median(deltas) if deltas else None,
-                           ttfb=median(times) if times else None))
+                           ttfb=median(times) if times else None, tcp=median(tcp) if tcp else None))
     return sorted(scores, key=lambda s: (s["location"] == "DIRECT", -s["passed"] / s["total"],
                                          s["ttfb"] if s["ttfb"] is not None else math.inf))
 
@@ -102,19 +103,20 @@ def comparison(records):
         loss = 1 - icmp if icmp is not None else None
         values = (s["location"], s["country"], s["rounds"], f"{s['passed']}/{s['total']}",
                   f"{s['replies']}/{s['sent']}", f"{loss:.1%}" if loss is not None else "—",
-                  *("—" if s[key] is None else f"{s[key]:.1f}" for key in ("median", "p95", "variation", "ttfb")))
+                  *("—" if s[key] is None else f"{s[key]:.1f}" for key in ("median", "p95", "variation", "tcp", "ttfb")))
         rows.append(table_row(values, {2: s["rounds"], 3: s["passed"] / s["total"], 4: icmp, 5: loss,
-                                       6: s["median"], 7: s["p95"], 8: s["variation"], 9: s["ttfb"]}))
+                                       6: s["median"], 7: s["p95"], 8: s["variation"], 9: s["tcp"], 10: s["ttfb"]}))
     if not rows:
         return ""
     return f"""<h2>Location comparison</h2>
 <p>Rounds with ICMP measurements only. Default order: HTTP pass rate, then median successful TTFB,
 with the direct baseline last. A short run cannot establish long-term stability.</p>
 <section><table><thead><tr><th>Location</th><th>Exit</th><th>Rounds</th><th>HTTP</th>
-<th>ICMP</th><th>Loss</th><th>RTT ms</th><th>p95 ms</th><th>Δ ms</th><th>TTFB ms</th>
+<th>ICMP</th><th>Loss</th><th>RTT ms</th><th>p95 ms</th><th>Δ ms</th><th>TCP ms</th><th>TTFB ms</th>
 </tr></thead><tbody>{''.join(rows)}</tbody></table></section>
 <p>Median RTT to 1.1.1.1 and median absolute change between consecutive replies in each round.
-Missing ICMP replies can reflect rate limiting. TTFB pools different services.</p>"""
+Missing ICMP replies can reflect rate limiting. Median TCP connect time and TTFB pool
+successful requests across services. Their destinations can differ from the ICMP target.</p>"""
 
 
 def service_matrix(records):
@@ -193,13 +195,31 @@ def pilot_rounds(records):
     return [record for group in groups.values() if len(group) >= 2 for record in group[:2]]
 
 
-def sessions(records):
+def session_groups(records):
     groups = defaultdict(list)
     for record in records:
         if "session" in record and "ping" in record:
-            groups[record["session"]].append(record)
+            groups[record["session"], record["location"], record["country"]].append(record)
     for group in groups.values():
         group.sort(key=lambda r: r["started"])
+        yield group
+
+
+def followup_rounds(records):
+    """Compare equal-length samples within a single later session per exit."""
+    pilot = pilot_rounds(records)
+    cutoffs = {(r["location"], r["country"]): r["started"] for r in pilot}
+    chosen = {}
+    for group in sorted(session_groups(records), key=lambda g: g[0]["started"]):
+        first = group[0]
+        key = first["location"], first["country"]
+        if len(group) >= 8 and key in cutoffs and first["started"] > cutoffs[key]:
+            chosen.setdefault(key, group[:8])
+    return [record for group in chosen.values() for record in group]
+
+
+def sessions(records):
+    for group in session_groups(records):
         start = datetime.fromisoformat(group[0]["started"])
         last = datetime.fromisoformat(group[-1]["started"])
         score = ranking(group)[0]
@@ -228,7 +248,7 @@ Only completed rounds are recorded. The exit is checked at round boundaries.</p>
 </tr></thead><tbody>{''.join(rows)}</tbody></table></section>"""
 
 
-def render(records, synthetic=False, pilot=False):
+def render(records, synthetic=False, pilot=False, followup=False):
     distances = {r["id"]: r["km"] for r in locations()}
     traces = []
     for item in records:
@@ -251,10 +271,13 @@ def render(records, synthetic=False, pilot=False):
     label = "DEMO · SYNTHETIC DATA" if synthetic else "LOCAL MEASUREMENTS"
     link = ""
     if not synthetic:
-        link = '<a href="pilot.html">Two-round pilot</a>'
+        link = '<a href="pilot.html">Two-round pilot</a><a href="followup.html">Eight-round follow-up</a>'
     if pilot:
         label = "PILOT · FIRST TWO ROUNDS WITH ICMP PER LOCATION AND EXIT COUNTRY"
-        link = '<a href="index.html">All measurements</a>'
+        link = '<a href="index.html">All measurements</a><a href="followup.html">Eight-round follow-up</a>'
+    if followup:
+        label = "FOLLOW-UP · FIRST EIGHT ROUNDS OF ONE POST-PILOT RUN PER LOCATION AND EXIT COUNTRY"
+        link = '<a href="index.html">All measurements</a><a href="pilot.html">Two-round pilot</a>'
     body = "".join(rows) or '<tr><td colspan="10">No rounds collected yet.</td></tr>'
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -280,7 +303,7 @@ a{{color:#7fe5ce;margin-left:1em}}
 </style><main><b>{label}</b>{link}<h1>AmneziaVPN Bench</h1>
 <p>Vladivostok · {len(records)} rounds · Grouped by location, exit country and service.</p>
 <p>Click a column heading to sort. Click again to reverse. Fractions sort by success rate.</p>
-{comparison(records)}{service_matrix(records) if pilot else session_table(records)}<h2>Service detail</h2>
+{comparison(records)}{service_matrix(records) if pilot or followup else ''}{session_table(records) if not pilot else ''}<h2>Service detail</h2>
 <section><table><thead><tr><th>Location</th><th>Exit</th><th>Est. km</th><th>Service</th><th>Method</th>
 <th>Passed</th><th>Rate</th><th>Median ms</th><th>p95 ms</th><th>Outcomes</th></tr></thead>
 <tbody>{body}</tbody></table></section>
@@ -309,6 +332,10 @@ def build(synthetic=False):
         out.with_name("pilot.html").write_text(render(pilot, pilot=True), encoding="utf8")
         write_csv(out.with_name("pilot.csv"), ranking(pilot))
         write_csv(out.with_name("pilot-services.csv"), summary(pilot))
+        followup = followup_rounds(records)
+        out.with_name("followup.html").write_text(render(followup, followup=True), encoding="utf8")
+        write_csv(out.with_name("followup.csv"), ranking(followup))
+        write_csv(out.with_name("followup-services.csv"), summary(followup))
     print(f"{len(records)} rounds · {out.as_uri()}")
 
 

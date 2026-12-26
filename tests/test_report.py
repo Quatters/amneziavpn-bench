@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 from bench.plan import distance, locations
 from bench.records import publish
-from bench.report import (demo, load, path_note, pilot_rounds, ranking, render,
+from bench.report import (demo, followup_rounds, load, path_note, pilot_rounds, ranking, render,
                           service_matrix, sessions, summary, write_csv)
 
 
@@ -99,3 +99,14 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(html.count('class="fast"'), 1)
         self.assertIn('class="fast">100', html)
         self.assertIn('class="miss">1/2', html)
+
+    def test_followup_never_pools_short_runs_or_reuses_pilot(self):
+        def run(session, start, count):
+            return [dict(next(demo()), ping=dict(sent=1, rtt_ms=[1]), session=session,
+                         started=f"2026-01-01T00:{i:02}:00+00:00") for i in range(start, start + count)]
+
+        records = run("pilot", 0, 9) + run("short", 9, 5) + run("shorter", 14, 4)
+        self.assertFalse(followup_rounds(records))
+        first = run("long", 18, 10)
+        records.extend(first + run("later", 28, 8))
+        self.assertEqual(followup_rounds(list(reversed(records))), first[:8])
