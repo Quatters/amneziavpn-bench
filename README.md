@@ -34,7 +34,9 @@ The demo never writes to the inbox or database.
    (or set `BENCH_VM` to another alias), verify the host key out of band and
    use public-key authentication. The host needs `rsync` and `ssh`. The guest
    needs Python 3.9+ on the noninteractive SSH path and macOS `rsync`, `curl`,
-   `route` and `traceroute`. Setup verifies prerequisites; it installs no packages.
+   `route` and `traceroute`. Setup verifies prerequisites; it installs no system
+   packages. If macOS has only an Xcode Python stub, use the portable setup below
+   before running `status`.
 3. From the host, with the guest VPN off:
 
    ```sh
@@ -54,6 +56,30 @@ The demo never writes to the inbox or database.
 5. Open `reports/index.html`. Runs automatically collect completed rounds when
    the SSH command returns. After a lost connection, use `mise run collect`.
    Repeating collection is safe. Collect before deleting or reverting the VM.
+
+### Portable Python for a fresh Apple Silicon guest
+
+On an Apple Silicon host with `uv`, prepare a clean standalone distribution
+outside the repository. Use only a trusted, freshly downloaded runtime: the
+entire directory will be copied into the guest. Never point this variable at
+a home directory, system prefix or environment with private dependencies.
+
+```sh
+runtime=$(mktemp -d)
+uv python install 3.15.3 --no-bin --install-dir "$runtime"
+BENCH_PYTHON_DIR="$runtime/cpython-3.15.3-macos-aarch64-none" mise run setup
+```
+
+Guest tasks prefer `~/amneziavpn-bench/.runtime/bin` over the system PATH.
+The host can use its existing interpreter. The ordinary `deploy` task does
+not copy this runtime again.
+
+### Network isolation
+
+The guest can report `en0` even when UTM Shared Network sends requests through
+the host's VPN. Check the UTM network mode and observed exit before taking a
+baseline. When changing adapters, update `HostName` in the host SSH alias and
+verify the same pinned guest key. Keep SSH host key checking enabled.
 
 The location ID is a manual label. No provider API, subscription management,
 location switching or authentication to test services is automated. Keep SSH

@@ -5,12 +5,14 @@ import re
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 from . import guest, report
 from .records import ROOT
 
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=yes"]
 REMOTE = "amneziavpn-bench"
+GUEST_PATH = f'export PATH="$HOME/{REMOTE}/.runtime/bin:$PATH"; '
 RUNNER = ["bench/" + name for name in ("__init__.py", "guest.py", "plan.py", "records.py", "locations.csv")]
 
 
@@ -37,21 +39,26 @@ def run(action):
     # Refuse to write to the host or an unrelated non-virtual Mac.
     check = 'case "$(/usr/sbin/sysctl -n hw.model)" in VirtualMac*) ;; *) exit 42 ;; esac'
     subprocess.run(ssh + [check], check=True)
+    if action in ("setup", "deploy"):
+        subprocess.run(ssh + [f"umask 077; mkdir -p {REMOTE}/bench {REMOTE}/data/outbox"], check=True)
+    if action == "setup" and os.environ.get("BENCH_PYTHON_DIR"):
+        runtime = Path(os.environ["BENCH_PYTHON_DIR"]).resolve()
+        if not (runtime / "bin/python3").is_file() or not (runtime / "lib").is_dir():
+            raise SystemExit("BENCH_PYTHON_DIR must contain a standalone Python distribution.")
+        subprocess.run(sync + ["-lp", str(runtime) + "/", dest + "/.runtime/"], check=True)
     if action in ("status", "setup"):
-        subprocess.run(ssh + ["sw_vers -productVersion && command -v rsync && "
+        subprocess.run(ssh + [GUEST_PATH + "sw_vers -productVersion && command -v rsync && "
+                              "command -v python3 && "
                               """python3 -c 'import sys; print(sys.version); sys.exit(sys.version_info < (3, 9))'"""],
                        check=True)
-        if action == "setup":
-            subprocess.run(ssh + [f"umask 077; mkdir -p {REMOTE}/bench {REMOTE}/data/outbox"], check=True)
     elif action == "deploy":
-        subprocess.run(ssh + [f"umask 077; mkdir -p {REMOTE}/bench {REMOTE}/data/outbox"], check=True)
         subprocess.run(sync + RUNNER + [dest + "/bench/"], cwd=ROOT, check=True)
-        subprocess.run(ssh + [f"cd {REMOTE} && python3 -m bench.guest --help"], check=True)
+        subprocess.run(ssh + [GUEST_PATH + f"cd {REMOTE} && python3 -m bench.guest --help"], check=True)
     elif action == "benchmark":
         cmd = ["python3", "-m", "bench.guest", args.location, "--rounds", str(args.rounds)]
         if args.trace:
             cmd.append("--trace")
-        result = subprocess.run(ssh + [f"cd {REMOTE} && {shlex.join(cmd)}"])
+        result = subprocess.run(ssh + [GUEST_PATH + f"cd {REMOTE} && {shlex.join(cmd)}"])
         if result.returncode != 255:
             collect(sync, dest)
         result.check_returncode()

@@ -99,6 +99,23 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(sync[4:-1], remote.RUNNER)
         self.assertTrue(all((guest.ROOT / f).is_file() for f in remote.RUNNER))
         self.assertFalse(any("report" in f or "data/" in f for f in sync))
+        self.assertIn(".runtime/bin", run.call_args.args[0][-1])
+
+    @patch("bench.remote.subprocess.run")
+    @patch("sys.argv", ["remote"])
+    def test_setup_can_copy_a_separate_runtime(self, run):
+        with TemporaryDirectory() as tmp, patch.dict("os.environ", {"BENCH_PYTHON_DIR": tmp,
+                                                                    "BENCH_VM": "test-vm"}):
+            root = Path(tmp).resolve()
+            with self.assertRaises(SystemExit):
+                remote.run("setup")
+            (root / "bin").mkdir()
+            (root / "lib").mkdir()
+            (root / "bin/python3").touch()
+            remote.run("setup")
+            copies = [c.args[0] for c in run.call_args_list if c.args[0][0] == "rsync"]
+            self.assertEqual(len(copies), 1)
+            self.assertEqual(copies[0][-2:], [str(root) + "/", "test-vm:amneziavpn-bench/.runtime/"])
 
     @patch.dict("os.environ", {"BENCH_VM": "-oProxyCommand=test"})
     @patch("bench.remote.subprocess.run")
