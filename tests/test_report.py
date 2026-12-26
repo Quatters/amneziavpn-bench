@@ -14,9 +14,10 @@ from bench.report import (demo, load, path_note, pilot_rounds, ranking, render,
 class ReportTests(unittest.TestCase):
     def test_queue(self):
         queue = locations()
-        self.assertEqual(len(queue), 61)
+        self.assertEqual(len(queue), 67)
         self.assertEqual(len({row["id"] for row in queue}), len(queue))
-        self.assertEqual([r["id"] for r in queue[:5]], ["KR", "JP", "TW", "HK", "PH"])
+        self.assertEqual([r["id"] for r in queue[:5]], ["KR", "JP", "HK", "PH", "VN"])
+        self.assertEqual([r["id"] for r in queue if r["km"] is None], ["US-A", "US-B"])
         self.assertEqual(distance(43.115, 131.886), 0)
         self.assertAlmostEqual(queue[0]["km"], 743, delta=2)
 

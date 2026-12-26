@@ -16,11 +16,12 @@ def locations():
     with Path(__file__).with_name("locations.csv").open(encoding="utf8") as src:
         rows = list(csv.DictReader(src))
     for row in rows:
-        row["km"] = distance(float(row["lat"]), float(row["lon"]))
-    return sorted(rows, key=lambda r: r["km"])
+        row["km"] = distance(float(row["lat"]), float(row["lon"])) if row["lat"] else None
+    return sorted(rows, key=lambda r: (r["km"] is None, r["km"]))
 
 
 if __name__ == "__main__":
     print("ID     Location               Reference city        From Vladivostok")
     for r in locations():
-        print(f"{r['id']:6} {r['location']:22} {r['reference_city']:21} {r['km']:6} km")
+        km = f"{r['km']:6} km" if r["km"] is not None else " unknown"
+        print(f"{r['id']:6} {r['location']:22} {r['reference_city']:21} {km}")

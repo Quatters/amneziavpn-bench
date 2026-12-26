@@ -15,9 +15,13 @@ mise run demo        # generate reports/demo.html using synthetic data
 mise run dashboard   # import data/inbox/*.json and build reports/index.html
 ```
 
-The [Premium FAQ](https://docs.amnezia.org/faq/) lists the locations. Reference
-cities in `bench/locations.csv` are estimates for scheduling. Actual routes,
-exit countries and the locations available in the app can differ.
+`bench/locations.csv` follows the English Premium selector in AmneziaVPN
+5.1.1.10 on 2026-12-26 (67 entries). The [Premium FAQ](https://docs.amnezia.org/faq/)
+listed 61, including Taiwan, Croatia, Ecuador, Costa Rica and Bolivia, which
+were absent in this client. Availability can change. Reference cities are
+scheduling estimates. `US-LA` and `US-NY` refer to USA West and USA East.
+The two plain `USA` rows have no city: `US-A` and `US-B` refer only to their
+order in the region-sorted USA search. This order may change between sessions.
 
 Completed rounds are immutable JSON files. Importing the same file twice is
 safe. The SQLite database is local to the host and can be rebuilt from the
