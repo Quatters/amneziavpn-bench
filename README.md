@@ -107,9 +107,25 @@ with `.local` appended can be used as the SSH `HostName` on the same LAN.
 Verify the host key before switching. A separate `HostKeyAlias` keeps the
 trusted identity stable across address changes.
 
-The location ID is a manual label. No provider API, subscription management,
-location switching or authentication to test services is automated. Keep SSH
-reachable on the local network; stop if the provider reports a restriction.
+### Optional single-location selection
+
+On the host, `mise run labels` builds a local Swift/Vision helper. Set
+`BENCH_UTM_ID` to the dedicated VM's UUID. Keep the English client centered
+at its default size on a Retina display, foreground, signed in, on the main
+page with Premium, AmneziaWG and split tunneling disabled. Keep the guest
+desktop private and unused while selecting. UTM temporarily captures its
+screen, then the helper reads only the central crop and removes the files.
+
+`mise run select JP` checks the bridged adapter against the SSH guest, then
+uses UTM input to disconnect if necessary, select Japan by its English label
+and connect once. It does not retry or manage subscriptions. Inspect the
+client after any stop: it may be disconnected. Select duplicate USA entries
+manually. No direct provider API calls are used. Avoid frequent switching
+and stop on any provider warning; the FAQ gives no safe automation rate.
+
+`mise run benchmark JP --rounds 2 --trace` remains a separate operation.
+The supplied ID is a label. Verify the selected name in the client and
+check the observed exit separately. Keep SSH reachable on the LAN.
 
 ## Reading the pilot
 

@@ -2,6 +2,18 @@
 description = "Order Premium locations by estimated distance from Vladivostok"
 run = "python3 -m bench.plan"
 
+[tasks.labels]
+description = "Build the host-only Vision helper for UTM"
+run = """
+umask 077
+mkdir -p data
+swiftc tools/labels.swift -o data/labels
+"""
+
+[tasks.select]
+description = "Connect one named Premium location in the dedicated UTM guest"
+run = "python3 -m bench.window"
+
 [tasks.test]
 description = "Run the offline test suite"
 run = "python3 -m unittest discover -s tests -v"
