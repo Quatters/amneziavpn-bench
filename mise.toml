@@ -1,0 +1,15 @@
+[tasks.plan]
+description = "Order Premium locations by estimated distance from Vladivostok"
+run = "python3 -m bench.plan"
+
+[tasks.test]
+description = "Run the offline test suite"
+run = "python3 -m unittest discover -s tests -v"
+
+[tasks.demo]
+description = "Build a separate synthetic dashboard offline"
+run = "python3 -m bench.report --demo"
+
+[tasks.dashboard]
+description = "Import collected measurements and rebuild the local HTML report"
+run = "python3 -m bench.report"

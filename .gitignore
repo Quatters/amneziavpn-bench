@@ -1,0 +1,16 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+*.local.*
+*.conf
+*.vpn
+*.pem
+*.key
+*.sqlite*
+*.db
+/data/
+/reports/
+/secrets/
+/private/
