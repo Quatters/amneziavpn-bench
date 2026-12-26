@@ -7,7 +7,8 @@ from tempfile import TemporaryDirectory
 
 from bench.plan import distance, locations
 from bench.records import publish
-from bench.report import demo, load, path_note, pilot_rounds, ranking, render, sessions, summary, write_csv
+from bench.report import (demo, load, path_note, pilot_rounds, ranking, render,
+                          service_matrix, sessions, summary, write_csv)
 
 
 class ReportTests(unittest.TestCase):
@@ -60,6 +61,7 @@ class ReportTests(unittest.TestCase):
         trace = dict(ip="192.0.2.1", hops=[" 1  10.0.0.1  2.000 ms", " 2  *",
                                          " 3  10.0.0.2  160.123 ms", " 4  10.0.0.3  180.123 ms"])
         self.assertIn("Partial path", path_note(trace))
+        self.assertIn("First hop: 2.0 ms", path_note(trace))
         self.assertIn("3 → 4 (+20.0 ms)", path_note(trace))
         trace["hops"].append(" 5  192.0.2.1  165.123 ms")
         self.assertIn("Destination replied", path_note(trace))
@@ -85,3 +87,14 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(next(sessions(records))["span_s"], 310)
         self.assertIn("5:10", render(records))
         self.assertIn("FIRST TWO ROUNDS", render(pilot_rounds(records), pilot=True))
+
+    def test_fastest_service_must_be_a_vpn_with_all_replies(self):
+        def item(location, ms):
+            sample = dict(target="GitHub", ok=ms is not None, outcome="200" if ms else "timeout",
+                          ttfb_ms=ms)
+            return dict(location=location, country="KR", samples=[sample], ping=dict(sent=1, rtt_ms=[10]))
+
+        html = service_matrix([item("DIRECT", 50), item("KR", 80), item("KR", None), item("JP", 100)])
+        self.assertEqual(html.count('class="fast"'), 1)
+        self.assertIn('class="fast">100', html)
+        self.assertIn('class="miss">1/2', html)

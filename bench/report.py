@@ -101,13 +101,50 @@ Direct baseline last. A short run cannot establish long-term stability.</p>
 Missing ICMP replies can reflect rate limiting. TTFB pools different services.</p>"""
 
 
+def service_matrix(records):
+    """Compare exits within one target; exclude partial runs from fastest marks."""
+    metrics = list(summary(records))
+    columns = [(s["location"], s["country"]) for s in ranking(records)]
+    if not columns:
+        return ""
+    groups = defaultdict(dict)
+    for s in metrics:
+        groups[s["target"], s["method"]][s["location"], s["country"]] = s
+    labels = [location if location.split("-")[0] == country else f"{location} ({country})"
+              for location, country in columns]
+    head = "".join(f"<th>{escape(label)}</th>" for label in labels)
+    rows = []
+    for (target, method), entries in sorted(groups.items()):
+        eligible = [s["median"] for key, s in entries.items()
+                    if key[0] != "DIRECT" and s["passed"] == s["total"]]
+        best = min(eligible, default=None)
+        cells = []
+        for key in columns:
+            s = entries.get(key)
+            if not s:
+                cells.append("<td>—</td>")
+            elif s["passed"] < s["total"]:
+                cells.append(f'<td class="miss">{s["passed"]}/{s["total"]} · {escape(s["outcomes"])}</td>')
+            else:
+                winner = key[0] != "DIRECT" and s["median"] == best
+                css = "fast" if winner else ""
+                cells.append(f'<td class="{css}">{s["median"]:.0f}</td>')
+        rows.append(f"<tr><th>{escape(target)} · {escape(method)}</th>{''.join(cells)}</tr>")
+    return f"""<h2>Service comparison</h2>
+<p>Median TTFB in milliseconds. Teal marks the fastest VPN with all expected replies for that service.
+Amber shows the pass count and observed responses. Small differences may be noise.</p>
+<section><table class="matrix"><thead><tr><th>Service</th>{head}</tr></thead>
+<tbody>{''.join(rows)}</tbody></table></section>"""
+
+
 def write_csv(path, rows):
     rows = list(rows)
     with path.open("w", newline="", encoding="utf8") as output:
         if rows:
             writer = csv.DictWriter(output, fieldnames=list(rows[0]))
             writer.writeheader()
-            writer.writerows(rows)
+            for row in rows:
+                writer.writerow({k: round(v, 3) if isinstance(v, float) else v for k, v in row.items()})
 
 
 def path_note(trace):
@@ -121,6 +158,8 @@ def path_note(trace):
         return "No timed replies"
     state = "Destination replied" if replies[-1][1] == trace["ip"] else "Partial path"
     note = f"{state} · {len(replies)} timed replies"
+    if replies[0][0] == 1:
+        note += f" · First hop: {replies[0][2]:.1f} ms"
     jumps = [(b[2] - a[2], a[0], b[0]) for a, b in zip(replies, replies[1:])
              if b[0] == a[0] + 1 and b[2] > a[2]]
     if jumps:
@@ -209,11 +248,14 @@ h1{{font-size:clamp(26px,5vw,46px);margin:4px 0}} b{{color:#7fe5ce;letter-spacin
 p,th{{color:#a7bad1}}section{{overflow:auto}}table{{width:100%;border-collapse:collapse;background:#192431}}
 td,th{{white-space:nowrap;padding:13px;text-align:right;border-bottom:1px solid #2d4053;font-variant-numeric:tabular-nums}}
 th{{font-size:13px}}td:first-child,td:nth-child(4){{text-align:left}}tr:hover{{background:#243648}}
+.matrix th:first-child{{position:sticky;left:0;text-align:left;background:#192431}}
+.matrix td{{text-align:right}}.fast{{color:#7fe5ce;background:#153733;font-weight:700}}
+.miss{{color:#ffd096;background:#352c24}}
 summary{{padding:12px 0;border-bottom:1px solid #2d4053;cursor:pointer;color:#a7bad1}}
 a{{color:#7fe5ce;margin-left:1em}}
 </style><main><b>{label}</b>{link}<h1>AmneziaVPN Bench</h1>
 <p>Vladivostok · {len(records)} rounds · Grouped by location, exit country and service.</p>
-{comparison(records)}{session_table(records) if not pilot else ''}<h2>Service detail</h2>
+{comparison(records)}{service_matrix(records) if pilot else session_table(records)}<h2>Service detail</h2>
 <section><table><thead><tr><th>Location</th><th>Exit</th><th>Est. km</th><th>Service</th><th>Method</th>
 <th>Passed</th><th>Rate</th><th>Median ms</th><th>p95 ms</th><th>Outcomes</th></tr></thead>
 <tbody>{body}</tbody></table></section>
