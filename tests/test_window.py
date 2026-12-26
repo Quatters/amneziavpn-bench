@@ -43,6 +43,13 @@ class WindowTests(unittest.TestCase):
             with self.assertRaises(WindowError):
                 home(screen)
 
+    def test_known_flag_artifacts_do_not_confuse_regions(self):
+        self.assertEqual(home(page("Connect", "EE Georgia >")), ("Connect", "Georgia"))
+        self.assertEqual(home(page("Connect", "= Estonia >")), ("Connect", "Estonia"))
+        self.assertEqual(result(LIST + [dict(ROW, text="* Vietnam")], "Vietnam"), (105, 294))
+        with self.assertRaises(WindowError):
+            result(LIST + [dict(ROW, text="USA West")], "USA")
+
     @patch("bench.window.time.sleep")
     def test_confirm_selection_and_connection(self, sleep):
         w = Mock()

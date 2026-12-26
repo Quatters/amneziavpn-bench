@@ -79,9 +79,16 @@ class Window:
                     f'input keystroke lab text "{text}"', "delay 0.6")
 
 
+def location_text(text):
+    # Vision occasionally joins a small flag glyph to the country name.
+    name = text.rstrip(" >›")
+    return re.sub(r"^\S{1,2} ", "", name)
+
+
 def home(labels):
     """Require the expected English main page; stop on overlays or unfamiliar text."""
-    labels = [s for s in labels if s["text"] not in {">", "›", "→", "+", "v", "⌄"}]
+    labels = [s for s in labels if s["text"] not in {">", "›", "→", "+", "v", "⌄"}
+              and not (abs(s["y"] - 549) < 10 and s["x"] < 178 and len(s["text"]) <= 2)]
 
     def field(y):
         matches = [s["text"] for s in labels if abs(s["x"] - 195) < 35 and abs(s["y"] - y) < 12]
@@ -92,7 +99,7 @@ def home(labels):
     if (len(labels) != 5 or "Split tunneling disabled" not in field(410)
             or "Amnezia Premium" not in field(501) or "AmneziaWG" not in field(596)):
         raise WindowError("Check the guest window, Premium, AmneziaWG and split tunneling.")
-    status, name = field(191), field(549).rstrip(" >›")
+    status, name = field(191), location_text(field(549))
     if status not in ("Connect", "Connected") or name not in {r["location"] for r in locations()}:
         raise WindowError("Unexpected connection state or location.")
     return status, name
@@ -109,7 +116,7 @@ def chooser(labels):
 def result(labels, name):
     chooser(labels)
     hits = [s for s in labels if 200 < s["y"] < 690 and 70 < s["x"] < 260
-            and s["text"] == name]
+            and location_text(s["text"]) == name]
     if len(hits) != 1:
         raise WindowError("Missing or ambiguous search result.")
     return hits[0]["x"], hits[0]["y"]
