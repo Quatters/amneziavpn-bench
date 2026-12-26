@@ -8,6 +8,7 @@ import re
 import sqlite3
 from collections import defaultdict
 from contextlib import closing
+from datetime import datetime
 from html import escape
 from statistics import median
 
@@ -128,7 +129,49 @@ def path_note(trace):
     return note
 
 
-def render(records, synthetic=False):
+def pilot_rounds(records):
+    """Freeze the first completed two-round comparison for each exit country."""
+    groups = defaultdict(list)
+    for record in sorted(records, key=lambda r: r["started"]):
+        if "ping" in record:
+            groups[record["location"], record["country"]].append(record)
+    return [record for group in groups.values() if len(group) >= 2 for record in group[:2]]
+
+
+def sessions(records):
+    groups = defaultdict(list)
+    for record in records:
+        if "session" in record and "ping" in record:
+            groups[record["session"]].append(record)
+    for group in groups.values():
+        group.sort(key=lambda r: r["started"])
+        start = datetime.fromisoformat(group[0]["started"])
+        last = datetime.fromisoformat(group[-1]["started"])
+        score = ranking(group)[0]
+        yield dict(start_utc=start.isoformat(timespec="seconds"),
+                   span_s=round((last - start).total_seconds()), **score)
+
+
+def session_table(records):
+    rows = []
+    for s in sorted(sessions(records), key=lambda row: row["start_utc"], reverse=True):
+        minute, second = divmod(s["span_s"], 60)
+        values = (s["start_utc"][:19].replace("T", " "), s["location"], s["country"],
+                  s["rounds"], f"{minute}:{second:02d}", f"{s['passed']}/{s['total']}",
+                  f"{s['replies']}/{s['sent']}",
+                  *("—" if s[k] is None else f"{s[k]:.1f}" for k in ("median", "p95", "ttfb")))
+        rows.append("<tr>" + "".join(f"<td>{escape(str(v))}</td>" for v in values) + "</tr>")
+    if not rows:
+        return ""
+    return f"""<h2>Individual runs</h2>
+<p>Span is the time between the first and last round starts, excluding the final measurement.
+Only completed rounds are recorded. The exit is checked at round boundaries.</p>
+<section><table><thead><tr><th>Start UTC</th><th>Location</th><th>Exit</th>
+<th>Rounds</th><th>Span m:ss</th><th>HTTP</th><th>ICMP</th><th>RTT ms</th><th>p95 ms</th><th>TTFB ms</th>
+</tr></thead><tbody>{''.join(rows)}</tbody></table></section>"""
+
+
+def render(records, synthetic=False, pilot=False):
     distances = {r["id"]: r["km"] for r in locations()}
     traces = []
     for item in records:
@@ -150,6 +193,12 @@ def render(records, synthetic=False):
         cells = "".join(f"<td>{escape(str(value))}</td>" for value in values)
         rows.append(f"<tr>{cells}</tr>")
     label = "DEMO · SYNTHETIC DATA" if synthetic else "LOCAL MEASUREMENTS"
+    link = ""
+    if not synthetic:
+        link = '<a href="pilot.html">Two-round pilot</a>'
+    if pilot:
+        label = "PILOT · FIRST TWO ROUNDS WITH ICMP PER LOCATION AND EXIT COUNTRY"
+        link = '<a href="index.html">All measurements</a>'
     body = "".join(rows) or '<tr><td colspan="10">No rounds collected yet.</td></tr>'
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -161,9 +210,10 @@ p,th{{color:#a7bad1}}section{{overflow:auto}}table{{width:100%;border-collapse:c
 td,th{{white-space:nowrap;padding:13px;text-align:right;border-bottom:1px solid #2d4053;font-variant-numeric:tabular-nums}}
 th{{font-size:13px}}td:first-child,td:nth-child(4){{text-align:left}}tr:hover{{background:#243648}}
 summary{{padding:12px 0;border-bottom:1px solid #2d4053;cursor:pointer;color:#a7bad1}}
-</style><main><b>{label}</b><h1>AmneziaVPN Bench</h1>
-<p>Vladivostok · {len(records)} rounds · All collected sessions grouped by location, exit country and service.</p>
-{comparison(records)}<h2>Service detail</h2>
+a{{color:#7fe5ce;margin-left:1em}}
+</style><main><b>{label}</b>{link}<h1>AmneziaVPN Bench</h1>
+<p>Vladivostok · {len(records)} rounds · Grouped by location, exit country and service.</p>
+{comparison(records)}{session_table(records) if not pilot else ''}<h2>Service detail</h2>
 <section><table><thead><tr><th>Location</th><th>Exit</th><th>Est. km</th><th>Service</th><th>Method</th>
 <th>Passed</th><th>Rate</th><th>Median ms</th><th>p95 ms</th><th>Outcomes</th></tr></thead>
 <tbody>{body}</tbody></table></section>
@@ -186,6 +236,11 @@ def build(synthetic=False):
     if not synthetic:
         write_csv(out.with_name("locations.csv"), ranking(records))
         write_csv(out.with_name("services.csv"), summary(records))
+        write_csv(out.with_name("sessions.csv"), sessions(records))
+        pilot = pilot_rounds(records)
+        out.with_name("pilot.html").write_text(render(pilot, pilot=True), encoding="utf8")
+        write_csv(out.with_name("pilot.csv"), ranking(pilot))
+        write_csv(out.with_name("pilot-services.csv"), summary(pilot))
     print(f"{len(records)} rounds · {out.as_uri()}")
 
 

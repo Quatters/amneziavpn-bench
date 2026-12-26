@@ -60,6 +60,14 @@ The demo never writes to the inbox or database.
    the SSH command returns. After a lost connection, use `mise run collect`.
    Repeating collection is safe. Collect before deleting or reverting the VM.
 
+`reports/pilot.html`, `pilot.csv` and `pilot-services.csv` use the earliest
+two rounds with ICMP data for each location and observed country. Locations
+with just one qualifying round are omitted. Compare candidates there before
+running longer checks. `index.html` includes all history and a breakdown by
+invocation, also exported as `sessions.csv`. A session's span counts seconds
+between the first and last recorded round starts. A dropped SSH session or
+failed exit check can shorten a run. Missing rounds do not count as successes.
+
 ### Portable Python for a fresh Apple Silicon guest
 
 On an Apple Silicon host with `uv`, prepare a clean standalone distribution

@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 from bench.plan import distance, locations
 from bench.records import publish
-from bench.report import demo, load, path_note, ranking, render, summary, write_csv
+from bench.report import demo, load, path_note, pilot_rounds, ranking, render, sessions, summary, write_csv
 
 
 class ReportTests(unittest.TestCase):
@@ -74,3 +74,14 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(len(rows), 3)
             self.assertNotIn("exit_ip", rows[0])
             self.assertEqual(rows[0]["median"], "170")
+
+    def test_pilot_keeps_two_earliest_rounds_and_separates_followup(self):
+        base = dict(next(demo()), ping=dict(sent=2, rtt_ms=[80, 90]), session="original")
+        first = dict(base, started="2026-12-01T04:00:00+00:00")
+        second = dict(base, started="2026-12-01T04:05:10+00:00")
+        extra = dict(base, started="2026-12-01T04:10:00+00:00", session="followup")
+        records = [second, extra, first, dict(first, location="JP", session="incomplete")]
+        self.assertEqual(pilot_rounds(records), [first, second])
+        self.assertEqual(next(sessions(records))["span_s"], 310)
+        self.assertIn("5:10", render(records))
+        self.assertIn("FIRST TWO ROUNDS", render(pilot_rounds(records), pilot=True))
