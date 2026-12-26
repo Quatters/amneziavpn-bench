@@ -30,6 +30,19 @@ class ReportTests(unittest.TestCase):
             for _ in range(2):
                 self.assertEqual(load(db, folder), [item])
 
+    def test_location_and_exit_names_stay_distinct(self):
+        item = dict(next(demo()), location="GL", country="NL", session="example",
+                    started="2026-12-26T10:00:00+00:00", ping=dict(sent=1, rtt_ms=[10]),
+                    trace=dict(host="example.org", ip="192.0.2.1", hops=[" 1  *"]))
+        html = render([item])
+        self.assertEqual(html.count("GL · Greenland [WL]"), 6)
+        self.assertEqual(html.count("NL · Netherlands"), 5)
+        self.assertIn("GL · Greenland [WL] → NL · Netherlands", render([item], pilot=True))
+        us = render([dict(item, location="US-LA", country="US")])
+        self.assertIn("US-LA · United States West", us)
+        self.assertIn("US · United States</td>", us)
+        self.assertIn("DIRECT</td>", render([dict(item, location="DIRECT")]))
+
     def test_failures_affect_rate_but_not_timing(self):
         row = next(r for r in summary(demo()) if r["target"] == "GitHub" and r["location"] == "KR")
         self.assertEqual((row["passed"], row["total"]), (23, 24))

@@ -136,7 +136,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(len(records), 2)
         html = report.render(records)
         self.assertIn("1 &lt;hop&gt;", html)
-        self.assertIn("<td>JP</td><td>KR</td>", html)
+        self.assertIn("<td>JP · Japan</td><td>KR · South Korea</td>", html)
         self.assertIn("YouTube", html)
 
     @patch.dict("os.environ", {"BENCH_VM": "test-vm"})
